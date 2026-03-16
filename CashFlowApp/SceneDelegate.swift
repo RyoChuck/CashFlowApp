@@ -13,12 +13,50 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        // Use this method to optionally configure and attach the UIWindow `window` to the provided UIWindowScene `scene`.
-        // If using a storyboard, the `window` property will automatically be initialized and attached to the scene.
-        // This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead).
-        guard let _ = (scene as? UIWindowScene) else { return }
+        guard let windowScene = (scene as? UIWindowScene) else { return }
+        
+        let isFirstLaunch = !UserDefaults.standard.bool(forKey: "hasLaunchedBefore")
+        if isFirstLaunch {
+            let keys = UserDefaults.standard.dictionaryRepresentation().keys
+            keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
+            UserDefaults.standard.set(true, forKey: "hasLaunchedBefore")
+        }
+        
+        let window = UIWindow(windowScene: windowScene)
+        let tabBarController = UITabBarController()
+        
+        
+        // タブ1：支出入力
+        let inputVC = InputViewController()
+        inputVC.tabBarItem = UITabBarItem(title: "支出", image: UIImage(systemName: "minus.circle"), tag: 0)
+        
+        // タブ2：収入入力
+        // タブ2：収入入力
+        let incomeVC = IncomeViewController()
+        incomeVC.tabBarItem = UITabBarItem(title: "収入", image: UIImage(systemName: "plus.circle"), tag: 1)
+        
+        // タブ3：グラフ
+        // タブ3：グラフ
+        let graphVC = GraphViewController()  // ForecastViewController → GraphViewController
+        graphVC.tabBarItem = UITabBarItem(title: "グラフ", image: UIImage(systemName: "chart.bar"), tag: 2)
+        
+        // タブ4：予測
+        let forecastVC = ForecastViewController()
+        forecastVC.tabBarItem = UITabBarItem(title: "予測", image: UIImage(systemName: "chart.line.uptrend.xyaxis"), tag: 3)
+        
+        tabBarController.viewControllers = [
+            UINavigationController(rootViewController: inputVC),
+            UINavigationController(rootViewController: incomeVC),
+            UINavigationController(rootViewController: graphVC),
+            UINavigationController(rootViewController: forecastVC)
+        ]
+        
+        window.rootViewController = SplashViewController()
+        self.window = window
+        window.makeKeyAndVisible()
     }
-
+    
+    
     func sceneDidDisconnect(_ scene: UIScene) {
         // Called as the scene is being released by the system.
         // This occurs shortly after the scene enters the background, or when its session is discarded.

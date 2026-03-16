@@ -1,0 +1,595 @@
+import UIKit
+
+class ForecastViewController: UIViewController {
+
+    let assetField: UITextField = {
+        let tf = UITextField()
+        tf.keyboardType = .decimalPad
+        tf.textAlignment = .right
+        tf.placeholder = "0"
+        tf.font = UIFont.boldSystemFont(ofSize: 24)
+        tf.translatesAutoresizingMaskIntoConstraints = false
+        return tf
+    }()
+
+    let assetLabel: UILabel = {
+        let label = UILabel()
+        label.text = "現在の資産（貯金）："
+        label.font = UIFont.systemFont(ofSize: 14)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    let assetUnitLabel: UILabel = {
+        let label = UILabel()
+        label.text = "万円"
+        label.font = UIFont.systemFont(ofSize: 14)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    let summaryLabel: UILabel = {
+        let label = UILabel()
+        label.textAlignment = .center
+        label.font = UIFont.boldSystemFont(ofSize: 13)
+        label.numberOfLines = 3
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    let yAxisView: ForecastYAxisView = {
+        let v = ForecastYAxisView()
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.backgroundColor = .systemBackground
+        return v
+    }()
+
+    let scrollView: UIScrollView = {
+        let sv = UIScrollView()
+        sv.translatesAutoresizingMaskIntoConstraints = false
+        sv.showsHorizontalScrollIndicator = true
+        return sv
+    }()
+
+    let chartView: ForecastChartView = {
+        let v = ForecastChartView()
+        return v
+    }()
+
+    let yAxisWidth: CGFloat = 55
+    var baseBarWidth: CGFloat = 16
+
+    static func saveCurrentAsset(_ amount: Double) {
+        UserDefaults.standard.set(amount, forKey: "current_asset")
+    }
+
+    static func loadCurrentAsset() -> Double {
+        return UserDefaults.standard.double(forKey: "current_asset")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setOrangeTitleView("将来予測")
+        view.backgroundColor = .systemBackground
+
+        let menuButton = UIBarButtonItem(
+            image: UIImage(systemName: "line.3.horizontal"),
+            style: .plain, target: self, action: #selector(showMenu)
+        )
+        navigationItem.rightBarButtonItem = menuButton
+
+        let assetRow = UIView()
+        assetRow.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(assetRow)
+        assetRow.addSubview(assetLabel)
+        assetRow.addSubview(assetField)
+        assetRow.addSubview(assetUnitLabel)
+
+        view.addSubview(summaryLabel)
+        view.addSubview(yAxisView)
+        view.addSubview(scrollView)
+        scrollView.addSubview(chartView)
+
+        NSLayoutConstraint.activate([
+            assetRow.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            assetRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            assetRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            assetRow.heightAnchor.constraint(equalToConstant: 44),
+
+            assetLabel.leadingAnchor.constraint(equalTo: assetRow.leadingAnchor),
+            assetLabel.centerYAnchor.constraint(equalTo: assetRow.centerYAnchor),
+
+            assetUnitLabel.trailingAnchor.constraint(equalTo: assetRow.trailingAnchor),
+            assetUnitLabel.centerYAnchor.constraint(equalTo: assetRow.centerYAnchor),
+
+            assetField.trailingAnchor.constraint(equalTo: assetUnitLabel.leadingAnchor, constant: -4),
+            assetField.centerYAnchor.constraint(equalTo: assetRow.centerYAnchor),
+            assetField.widthAnchor.constraint(equalToConstant: 140),
+
+            summaryLabel.topAnchor.constraint(equalTo: assetRow.bottomAnchor, constant: 8),
+            summaryLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            summaryLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+
+            yAxisView.topAnchor.constraint(equalTo: summaryLabel.bottomAnchor, constant: 8),
+            yAxisView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            yAxisView.widthAnchor.constraint(equalToConstant: yAxisWidth),
+            yAxisView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+
+            scrollView.topAnchor.constraint(equalTo: summaryLabel.bottomAnchor, constant: 8),
+            scrollView.leadingAnchor.constraint(equalTo: yAxisView.trailingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+        ])
+
+        let asset = ForecastViewController.loadCurrentAsset()
+        assetField.text = asset > 0 ? "\(Int(asset / 10000))" : ""
+
+        let toolbar = UIToolbar()
+        toolbar.sizeToFit()
+        let done = UIBarButtonItem(title: "完了", style: .done, target: self, action: #selector(doneKeyboard))
+        let space = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
+        toolbar.items = [space, done]
+        assetField.inputAccessoryView = toolbar
+        assetField.addTarget(self, action: #selector(assetChanged), for: .editingChanged)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        view.addGestureRecognizer(pan)
+
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        updateChart()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateChart()
+    }
+
+    @objc func showMenu() {
+        let alert = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+        alert.addAction(UIAlertAction(title: "キャッシュフロー確認", style: .default) { [weak self] _ in
+            self?.showCashFlowTable()
+        })
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    func showCashFlowTable() {
+        let vc = CashFlowTableViewController()
+        let nav = UINavigationController(rootViewController: vc)
+        present(nav, animated: true)
+    }
+
+    @objc func assetChanged() {
+        let raw = assetField.text?.replacingOccurrences(of: ",", with: "") ?? ""
+        let manyen = Double(raw) ?? 0
+        ForecastViewController.saveCurrentAsset(manyen * 10000)
+        updateChart()
+    }
+
+    @objc func doneKeyboard() { assetField.resignFirstResponder() }
+
+    @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+        if gesture.state == .began { baseBarWidth = chartView.barWidth }
+        if gesture.state == .changed {
+            let translation = gesture.translation(in: scrollView)
+            // 上スワイプ(+y)で横長、下スワイプ(-y)で縮小
+            let scale = 1.0 - translation.y / 150.0
+            let newWidth = max(4, min(80, baseBarWidth * scale))
+            let currentAge = IncomeViewController.loadCurrentAge()
+            let years = max(88 - currentAge, 1)
+            let spacing: CGFloat = 4
+            let graphWidth = CGFloat(years) * (newWidth + spacing) + 8
+            let graphHeight = scrollView.bounds.height
+            let totalWidth = max(graphWidth, scrollView.bounds.width)
+            chartView.barWidth = newWidth
+            chartView.frame = CGRect(x: 0, y: 0, width: totalWidth, height: graphHeight)
+            scrollView.contentSize = CGSize(width: totalWidth, height: graphHeight)
+            // 縮めたとき全体が見えるようにスクロール位置をリセット
+            if graphWidth <= scrollView.bounds.width {
+                scrollView.contentOffset = .zero
+            }
+            chartView.setNeedsDisplay()
+        }
+    }
+
+    @objc func keyboardWillShow(_ notification: Notification) {
+        guard let keyboardFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        scrollView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: keyboardFrame.height, right: 0)
+    }
+
+    @objc func keyboardWillHide(_ notification: Notification) {
+        scrollView.contentInset = .zero
+    }
+
+    func updateChart() {
+        let currentAge = IncomeViewController.loadCurrentAge()
+        let endAge = 88
+        let years = max(endAge - currentAge, 1)
+
+        let incomeEvents = IncomeViewController.loadIncomeEvents()
+        let expenseEvents = InputViewController.loadEvents()
+
+        var assetData: [Double] = []
+        var balanceData: [Double] = []
+        var labels: [String] = []
+
+        var asset = ForecastViewController.loadCurrentAsset()
+
+        for i in 0..<years {
+            let age = currentAge + i
+            labels.append("\(age)歳")
+
+            var income = IncomeViewController.yearlyIncomeAt(age: age)
+            for event in incomeEvents {
+                switch event.type {
+                case .lumpSum:
+                    if event.age == age { income += event.amount }
+                case .recurring:
+                    if age >= event.age && age <= event.endAge { income += event.amount }
+                }
+            }
+
+            var expense = InputViewController.totalMonthlyExpenseAt(age: age) * 12
+            for event in expenseEvents {
+                let start = event.startAge > 0 ? event.startAge : currentAge
+                if age >= start && event.years > 0 && (age - start) % event.years == 0 {
+                    expense += event.amount
+                }
+            }
+            expense += InputViewController.yearlyEducationExpense(atParentAge: age)
+
+            let balance = income - expense
+            asset += balance
+
+            balanceData.append(balance)
+            assetData.append(asset)
+        }
+
+        let finalAsset = assetData.last ?? 0
+        let zeroAge = assetData.enumerated().first(where: { $0.element <= 0 })
+        var summaryText = "88歳時の資産：¥\(Int(finalAsset / 10000))万円"
+        if let zero = zeroAge {
+            summaryText += "\n⚠️ \(currentAge + zero.offset)歳で資産がなくなります"
+        } else {
+            summaryText += "\n✓ 88歳まで資産が残ります"
+        }
+
+        summaryLabel.text = summaryText
+        summaryLabel.textColor = finalAsset >= 0 ? .systemBlue : .systemRed
+
+        let availableWidth = scrollView.bounds.width
+        let barWidth: CGFloat = max(8, (availableWidth - 8) / CGFloat(years) - 4)
+        let spacing: CGFloat = 4
+        let graphWidth = CGFloat(years) * (barWidth + spacing) + 8
+        let graphHeight: CGFloat = scrollView.bounds.height > 0 ? scrollView.bounds.height : 400
+        let totalWidth = max(graphWidth, availableWidth)  // ← スクロール修正
+
+        let maxAsset = assetData.max() ?? 0
+        let minAsset = assetData.min() ?? 0
+        let maxBalance = balanceData.max() ?? 0
+        let minBalance = balanceData.min() ?? 0
+
+        let absMax = max(maxAsset, maxBalance, 1) * 1.1
+        let absMin = min(minAsset, minBalance, 0) * 1.1
+
+        yAxisView.maxValue = absMax
+        yAxisView.minValue = absMin
+        yAxisView.graphHeight = graphHeight
+        yAxisView.setNeedsDisplay()
+
+        chartView.frame = CGRect(x: 0, y: 0, width: totalWidth, height: graphHeight)
+        scrollView.contentSize = CGSize(width: totalWidth, height: graphHeight)
+
+        chartView.assetData = assetData
+        chartView.balanceData = balanceData
+        chartView.labels = labels
+        chartView.barWidth = barWidth
+        chartView.spacing = spacing
+        chartView.maxValue = absMax
+        chartView.minValue = absMin
+        chartView.setNeedsDisplay()
+    }
+}
+
+// MARK: - ForecastYAxisView
+class ForecastYAxisView: UIView {
+
+    var maxValue: Double = 1
+    var minValue: Double = 0
+    var graphHeight: CGFloat = 400
+
+    override func draw(_ rect: CGRect) {
+        UIColor.systemBackground.setFill()
+        UIBezierPath(rect: rect).fill()
+
+        let topPadding: CGFloat = 20
+        let bottomPadding: CGFloat = 30
+        let drawHeight = graphHeight - topPadding - bottomPadding
+        let totalRange = maxValue - minValue
+
+        let ySteps = 5
+        for i in 0...ySteps {
+            let ratio = Double(i) / Double(ySteps)
+            let value = maxValue - totalRange * ratio
+            let y = topPadding + drawHeight * CGFloat(ratio)
+
+            let labelText = value >= 0
+                ? "¥\(Int(value / 10000))万"
+                : "-¥\(Int(abs(value) / 10000))万"
+
+            let color: UIColor = value < 0 ? .systemRed : .secondaryLabel
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 9),
+                .foregroundColor: color
+            ]
+            let size = (labelText as NSString).size(withAttributes: attrs)
+            (labelText as NSString).draw(
+                at: CGPoint(x: rect.width - size.width - 2, y: y - 6),
+                withAttributes: attrs
+            )
+        }
+    }
+}
+
+// MARK: - ForecastChartView
+class ForecastChartView: UIView {
+
+    var assetData: [Double] = []
+    var balanceData: [Double] = []
+    var labels: [String] = []
+    var barWidth: CGFloat = 16
+    var spacing: CGFloat = 4
+    var maxValue: Double = 1
+    var minValue: Double = 0
+
+    override func draw(_ rect: CGRect) {
+        guard !assetData.isEmpty else { return }
+
+        UIColor.systemBackground.setFill()
+        UIBezierPath(rect: rect).fill()
+
+        let topPadding: CGFloat = 20
+        let bottomPadding: CGFloat = 30
+        let graphHeight = rect.height - topPadding - bottomPadding
+        let totalRange = maxValue - minValue
+
+        let zeroRatio = CGFloat(maxValue / totalRange)
+        let zeroY = topPadding + graphHeight * zeroRatio
+
+        let ySteps = 5
+        for i in 0...ySteps {
+            let y = topPadding + graphHeight * CGFloat(i) / CGFloat(ySteps)
+            let gridPath = UIBezierPath()
+            UIColor.systemGray5.setStroke()
+            gridPath.lineWidth = 0.5
+            gridPath.move(to: CGPoint(x: 0, y: y))
+            gridPath.addLine(to: CGPoint(x: rect.width, y: y))
+            gridPath.stroke()
+        }
+
+        let zeroPath = UIBezierPath()
+        UIColor.systemGray3.setStroke()
+        zeroPath.lineWidth = 1
+        zeroPath.move(to: CGPoint(x: 0, y: zeroY))
+        zeroPath.addLine(to: CGPoint(x: rect.width, y: zeroY))
+        zeroPath.stroke()
+
+
+
+        for i in 1..<assetData.count {
+            let prev = assetData[i - 1]
+            let curr = assetData[i]
+            let x1 = CGFloat(i-1) * (barWidth + spacing) + barWidth / 2
+            let y1 = topPadding + graphHeight * CGFloat((maxValue - prev) / totalRange)
+            let x2 = CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            let y2 = topPadding + graphHeight * CGFloat((maxValue - curr) / totalRange)
+
+            let segPath = UIBezierPath()
+            segPath.move(to: CGPoint(x: x1, y: y1))
+            segPath.addLine(to: CGPoint(x: x2, y: y2))
+            segPath.lineWidth = 2
+            let lineColor: UIColor = (prev < 0 || curr < 0) ? .systemRed : .systemBlue
+            lineColor.setStroke()
+            segPath.stroke()
+        }
+
+        for (i, asset) in assetData.enumerated() {
+            let x = CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            let y = topPadding + graphHeight * CGFloat((maxValue - asset) / totalRange)
+            let dotColor: UIColor = asset < 0 ? .systemRed : .systemBlue
+            dotColor.setFill()
+            UIBezierPath(arcCenter: CGPoint(x: x, y: y), radius: 3, startAngle: 0, endAngle: .pi*2, clockwise: true).fill()
+        }
+
+        // 5歳刻みラベル
+        for (i, label) in labels.enumerated() {
+            guard i % 5 == 0 else { continue }
+            let x = CGFloat(i) * (barWidth + spacing)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 9),
+                .foregroundColor: UIColor.label
+            ]
+            let labelSize = (label as NSString).size(withAttributes: attrs)
+            let centerX = x + barWidth / 2
+            (label as NSString).draw(
+                at: CGPoint(x: centerX - labelSize.width/2, y: topPadding + graphHeight + 4),
+                withAttributes: attrs
+            )
+        }
+    }
+}
+
+// MARK: - CashFlowTableViewController
+class CashFlowTableViewController: UIViewController {
+
+    struct CashFlowRow {
+        let age: Int
+        let income: Double
+        let expense: Double
+        let education: Double
+        let event: Double
+        let balance: Double
+        let totalAsset: Double
+    }
+
+    var rows: [CashFlowRow] = []
+    let columns = ["年齢", "収入", "支出", "教育費", "イベント", "収支", "累計資産"]
+    let rowHeight: CGFloat = 44
+
+    let scrollView: UIScrollView = {
+        let sv = UIScrollView()
+        sv.translatesAutoresizingMaskIntoConstraints = false
+        sv.showsHorizontalScrollIndicator = true
+        sv.showsVerticalScrollIndicator = true
+        return sv
+    }()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "キャッシュフロー表"
+        view.backgroundColor = .systemBackground
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close, target: self, action: #selector(closeTapped)
+        )
+        buildData()
+        setupUI()
+    }
+
+    @objc func closeTapped() { dismiss(animated: true) }
+
+    func buildData() {
+        let currentAge = IncomeViewController.loadCurrentAge()
+        let endAge = 88
+        let incomeEvents = IncomeViewController.loadIncomeEvents()
+        let expenseEvents = InputViewController.loadEvents()
+        var asset = ForecastViewController.loadCurrentAsset()
+
+        for i in 0..<max(endAge - currentAge, 1) {
+            let age = currentAge + i
+
+            var income = IncomeViewController.yearlyIncomeAt(age: age)
+            for event in incomeEvents {
+                switch event.type {
+                case .lumpSum:
+                    if event.age == age { income += event.amount }
+                case .recurring:
+                    if age >= event.age && age <= event.endAge { income += event.amount }
+                }
+            }
+
+            let education = InputViewController.yearlyEducationExpense(atParentAge: age)
+
+            var eventExpense: Double = 0
+            for event in expenseEvents {
+                let start = event.startAge > 0 ? event.startAge : currentAge
+                if age >= start && event.years > 0 && (age - start) % event.years == 0 {
+                    eventExpense += event.amount
+                }
+            }
+
+            let monthlyExpense = InputViewController.totalMonthlyExpenseAt(age: age)
+            let expense = monthlyExpense * 12 + education + eventExpense
+            let balance = income - expense
+            asset += balance
+
+            rows.append(CashFlowRow(
+                age: age, income: income, expense: monthlyExpense * 12,
+                education: education, event: eventExpense,
+                balance: balance, totalAsset: asset
+            ))
+        }
+    }
+
+    func setupUI() {
+        let screenWidth = UIScreen.main.bounds.width
+        let colWidth = floor(screenWidth / CGFloat(columns.count))
+        let totalWidth = colWidth * CGFloat(columns.count)
+        let totalHeight = CGFloat(rows.count) * rowHeight
+
+        let fixedHeader = UIView()
+        fixedHeader.translatesAutoresizingMaskIntoConstraints = false
+        fixedHeader.backgroundColor = .systemGray5
+        view.addSubview(fixedHeader)
+
+        for (i, col) in columns.enumerated() {
+            let label = UILabel(frame: CGRect(x: CGFloat(i) * colWidth, y: 0, width: colWidth, height: rowHeight))
+            label.text = col
+            label.font = UIFont.boldSystemFont(ofSize: 11)
+            label.textAlignment = .center
+            fixedHeader.addSubview(label)
+            if i < columns.count - 1 {
+                let line = UIView(frame: CGRect(x: CGFloat(i + 1) * colWidth - 0.5, y: 4, width: 0.5, height: rowHeight - 8))
+                line.backgroundColor = .systemGray3
+                fixedHeader.addSubview(line)
+            }
+        }
+
+        view.addSubview(scrollView)
+
+        NSLayoutConstraint.activate([
+            fixedHeader.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            fixedHeader.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            fixedHeader.widthAnchor.constraint(equalToConstant: totalWidth),
+            fixedHeader.heightAnchor.constraint(equalToConstant: rowHeight),
+
+            scrollView.topAnchor.constraint(equalTo: fixedHeader.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+        ])
+
+        scrollView.contentSize = CGSize(width: totalWidth, height: totalHeight)
+        scrollView.contentInset = UIEdgeInsets(
+            top: 0, left: max(0, (screenWidth - totalWidth) / 2),
+            bottom: 0, right: max(0, (screenWidth - totalWidth) / 2)
+        )
+
+        for (rowIdx, row) in rows.enumerated() {
+            let y = CGFloat(rowIdx) * rowHeight
+            let bg = UIView(frame: CGRect(x: 0, y: y, width: totalWidth, height: rowHeight))
+            bg.backgroundColor = rowIdx % 2 == 0 ? .systemBackground : .secondarySystemBackground
+            scrollView.addSubview(bg)
+
+            let values: [String] = [
+                "\(row.age)歳",
+                "¥\(Int(row.income / 10000))万",
+                "¥\(Int(row.expense / 10000))万",
+                row.education > 0 ? "¥\(Int(row.education / 10000))万" : "-",
+                row.event > 0 ? "¥\(Int(row.event / 10000))万" : "-",
+                "¥\(Int(row.balance / 10000))万",
+                "¥\(Int(row.totalAsset / 10000))万",
+            ]
+
+            for (colIdx, val) in values.enumerated() {
+                let label = UILabel(frame: CGRect(x: CGFloat(colIdx) * colWidth + 2, y: 0, width: colWidth - 4, height: rowHeight))
+                label.text = val
+                label.font = colIdx == 0 ? UIFont.boldSystemFont(ofSize: 11) : UIFont.systemFont(ofSize: 11)
+                label.textAlignment = colIdx == 0 ? .center : .right
+                label.adjustsFontSizeToFitWidth = true
+                label.minimumScaleFactor = 0.7
+                if colIdx == 5 {
+                    label.textColor = row.balance >= 0 ? .systemBlue : .systemRed
+                } else if colIdx == 6 {
+                    label.textColor = row.totalAsset >= 0 ? .label : .systemRed
+                }
+                bg.addSubview(label)
+                if colIdx < values.count - 1 {
+                    let line = UIView(frame: CGRect(x: CGFloat(colIdx + 1) * colWidth - 0.5, y: 4, width: 0.5, height: rowHeight - 8))
+                    line.backgroundColor = .systemGray4
+                    bg.addSubview(line)
+                }
+            }
+
+            let bottomLine = UIView(frame: CGRect(x: 0, y: rowHeight - 0.5, width: totalWidth, height: 0.5))
+            bottomLine.backgroundColor = .systemGray5
+            bg.addSubview(bottomLine)
+        }
+    }
+}
+
