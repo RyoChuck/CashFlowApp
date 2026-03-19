@@ -43,11 +43,15 @@ class SplashViewController: UIViewController {
         let forecastVC = ForecastViewController()
         forecastVC.tabBarItem = UITabBarItem(title: "予測", image: UIImage(systemName: "chart.line.uptrend.xyaxis"), tag: 3)
 
+        let analysisVC = AnalysisViewController()
+        analysisVC.tabBarItem = UITabBarItem(title: "分析", image: UIImage(systemName: "chart.pie"), tag: 4)
+
         tabBarController.viewControllers = [
             UINavigationController(rootViewController: inputVC),
             UINavigationController(rootViewController: incomeVC),
             UINavigationController(rootViewController: graphVC),
-            UINavigationController(rootViewController: forecastVC)
+            UINavigationController(rootViewController: forecastVC),
+            UINavigationController(rootViewController: analysisVC)
         ]
 
         guard let window = view.window else { return }
