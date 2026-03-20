@@ -2,32 +2,6 @@ import UIKit
 
 class ForecastViewController: UIViewController {
 
-    let assetField: UITextField = {
-        let tf = UITextField()
-        tf.keyboardType = .decimalPad
-        tf.textAlignment = .right
-        tf.placeholder = "0"
-        tf.font = UIFont.boldSystemFont(ofSize: 24)
-        tf.translatesAutoresizingMaskIntoConstraints = false
-        return tf
-    }()
-
-    let assetLabel: UILabel = {
-        let label = UILabel()
-        label.text = "現在の資産（貯金）："
-        label.font = UIFont.systemFont(ofSize: 14)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }()
-
-    let assetUnitLabel: UILabel = {
-        let label = UILabel()
-        label.text = "万円"
-        label.font = UIFont.systemFont(ofSize: 14)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }()
-
     let summaryLabel: UILabel = {
         let label = UILabel()
         label.textAlignment = .center
@@ -78,35 +52,13 @@ class ForecastViewController: UIViewController {
         )
         navigationItem.rightBarButtonItem = menuButton
 
-        let assetRow = UIView()
-        assetRow.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(assetRow)
-        assetRow.addSubview(assetLabel)
-        assetRow.addSubview(assetField)
-        assetRow.addSubview(assetUnitLabel)
-
         view.addSubview(summaryLabel)
         view.addSubview(yAxisView)
         view.addSubview(scrollView)
         scrollView.addSubview(chartView)
 
         NSLayoutConstraint.activate([
-            assetRow.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            assetRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            assetRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            assetRow.heightAnchor.constraint(equalToConstant: 44),
-
-            assetLabel.leadingAnchor.constraint(equalTo: assetRow.leadingAnchor),
-            assetLabel.centerYAnchor.constraint(equalTo: assetRow.centerYAnchor),
-
-            assetUnitLabel.trailingAnchor.constraint(equalTo: assetRow.trailingAnchor),
-            assetUnitLabel.centerYAnchor.constraint(equalTo: assetRow.centerYAnchor),
-
-            assetField.trailingAnchor.constraint(equalTo: assetUnitLabel.leadingAnchor, constant: -4),
-            assetField.centerYAnchor.constraint(equalTo: assetRow.centerYAnchor),
-            assetField.widthAnchor.constraint(equalToConstant: 140),
-
-            summaryLabel.topAnchor.constraint(equalTo: assetRow.bottomAnchor, constant: 8),
+            summaryLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             summaryLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             summaryLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
 
@@ -121,24 +73,10 @@ class ForecastViewController: UIViewController {
             scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
         ])
 
-        let asset = ForecastViewController.loadCurrentAsset()
-        assetField.text = asset > 0 ? "\(Int(asset / 10000))" : ""
-        assetField.placeholder = "0"
-
-        let toolbar = UIToolbar()
-        toolbar.sizeToFit()
-        let done = UIBarButtonItem(title: "完了", style: .done, target: self, action: #selector(doneKeyboard))
-        let space = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
-        toolbar.items = [space, done]
-        assetField.inputAccessoryView = toolbar
-        assetField.addTarget(self, action: #selector(assetChanged), for: .editingChanged)
-
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.maximumNumberOfTouches = 1
+        pan.delegate = self
         view.addGestureRecognizer(pan)
-
-        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -166,32 +104,22 @@ class ForecastViewController: UIViewController {
         present(nav, animated: true)
     }
 
-    @objc func assetChanged() {
-        let raw = assetField.text?.replacingOccurrences(of: ",", with: "") ?? ""
-        let manyen = Double(raw) ?? 0
-        ForecastViewController.saveCurrentAsset(manyen * 10000)
-        updateChart()
-    }
-
-    @objc func doneKeyboard() { assetField.resignFirstResponder() }
-
     @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
         if gesture.state == .began { baseBarWidth = chartView.barWidth }
         if gesture.state == .changed {
-            let translation = gesture.translation(in: scrollView)
-            // 上スワイプ(+y)で横長、下スワイプ(-y)で縮小
+            let translation = gesture.translation(in: view)
             let scale = 1.0 - translation.y / 150.0
-            let newWidth = max(4, min(80, baseBarWidth * scale))
+            let newWidth = max(1, min(80, baseBarWidth * scale))
             let currentAge = IncomeViewController.loadCurrentAge()
             let years = max(88 - currentAge, 1)
             let spacing: CGFloat = 4
-            let graphWidth = CGFloat(years) * (newWidth + spacing) + 8
+            let leftPadding: CGFloat = 10
+            let graphWidth = leftPadding + CGFloat(years) * (newWidth + spacing) - spacing
             let graphHeight = scrollView.bounds.height
             let totalWidth = max(graphWidth, scrollView.bounds.width)
             chartView.barWidth = newWidth
             chartView.frame = CGRect(x: 0, y: 0, width: totalWidth, height: graphHeight)
             scrollView.contentSize = CGSize(width: totalWidth, height: graphHeight)
-            // 縮めたとき全体が見えるようにスクロール位置をリセット
             if graphWidth <= scrollView.bounds.width {
                 scrollView.contentOffset = .zero
             }
@@ -199,16 +127,10 @@ class ForecastViewController: UIViewController {
         }
     }
 
-    @objc func keyboardWillShow(_ notification: Notification) {
-        guard let keyboardFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        scrollView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: keyboardFrame.height, right: 0)
-    }
-
-    @objc func keyboardWillHide(_ notification: Notification) {
-        scrollView.contentInset = .zero
-    }
-
     func updateChart() {
+        let availableWidth = scrollView.bounds.width
+        guard availableWidth > 0 else { return }
+
         let currentAge = IncomeViewController.loadCurrentAge()
         let endAge = 88
         let years = max(endAge - currentAge, 1)
@@ -254,7 +176,7 @@ class ForecastViewController: UIViewController {
 
         let finalAsset = assetData.last ?? 0
         let zeroAge = assetData.enumerated().first(where: { $0.element <= 0 })
-        
+
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         let finalAssetStr = formatter.string(from: NSNumber(value: Int(finalAsset / 10000))) ?? "\(Int(finalAsset / 10000))"
@@ -268,12 +190,11 @@ class ForecastViewController: UIViewController {
         summaryLabel.text = summaryText
         summaryLabel.textColor = finalAsset >= 0 ? .systemBlue : .systemRed
 
-        let availableWidth = scrollView.bounds.width
-        let barWidth: CGFloat = max(8, (availableWidth - 8) / CGFloat(years) - 4)
         let spacing: CGFloat = 4
-        let graphWidth = CGFloat(years) * (barWidth + spacing) + 8
+        let leftPadding: CGFloat = 10
+        let barWidth: CGFloat = max(1, (availableWidth - leftPadding - spacing * CGFloat(years - 1)) / CGFloat(years))
+        let graphWidth = leftPadding + CGFloat(years) * (barWidth + spacing) - spacing
         let graphHeight: CGFloat = scrollView.bounds.height > 0 ? scrollView.bounds.height : 400
-        let totalWidth = max(graphWidth, availableWidth)  // ← スクロール修正
 
         let maxAsset = assetData.max() ?? 0
         let minAsset = assetData.min() ?? 0
@@ -288,17 +209,35 @@ class ForecastViewController: UIViewController {
         yAxisView.graphHeight = graphHeight
         yAxisView.setNeedsDisplay()
 
-        chartView.frame = CGRect(x: 0, y: 0, width: totalWidth, height: graphHeight)
-        scrollView.contentSize = CGSize(width: totalWidth, height: graphHeight)
+        chartView.frame = CGRect(x: 0, y: 0, width: max(graphWidth, availableWidth), height: graphHeight)
+        scrollView.contentSize = CGSize(width: max(graphWidth, availableWidth), height: graphHeight)
 
         chartView.assetData = assetData
         chartView.balanceData = balanceData
         chartView.labels = labels
         chartView.barWidth = barWidth
         chartView.spacing = spacing
+        chartView.leftPadding = leftPadding
         chartView.maxValue = absMax
         chartView.minValue = absMin
         chartView.setNeedsDisplay()
+
+        baseBarWidth = barWidth
+    }
+}
+
+// MARK: - UIGestureRecognizerDelegate
+extension ForecastViewController: UIGestureRecognizerDelegate {
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.y) > abs(velocity.x)
     }
 }
 
@@ -350,6 +289,7 @@ class ForecastChartView: UIView {
     var labels: [String] = []
     var barWidth: CGFloat = 16
     var spacing: CGFloat = 4
+    var leftPadding: CGFloat = 10
     var maxValue: Double = 1
     var minValue: Double = 0
 
@@ -385,14 +325,12 @@ class ForecastChartView: UIView {
         zeroPath.addLine(to: CGPoint(x: rect.width, y: zeroY))
         zeroPath.stroke()
 
-
-
         for i in 1..<assetData.count {
             let prev = assetData[i - 1]
             let curr = assetData[i]
-            let x1 = CGFloat(i-1) * (barWidth + spacing) + barWidth / 2
+            let x1 = leftPadding + CGFloat(i-1) * (barWidth + spacing) + barWidth / 2
             let y1 = topPadding + graphHeight * CGFloat((maxValue - prev) / totalRange)
-            let x2 = CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            let x2 = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
             let y2 = topPadding + graphHeight * CGFloat((maxValue - curr) / totalRange)
 
             let segPath = UIBezierPath()
@@ -405,17 +343,16 @@ class ForecastChartView: UIView {
         }
 
         for (i, asset) in assetData.enumerated() {
-            let x = CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
             let y = topPadding + graphHeight * CGFloat((maxValue - asset) / totalRange)
             let dotColor: UIColor = asset < 0 ? .systemRed : .systemBlue
             dotColor.setFill()
             UIBezierPath(arcCenter: CGPoint(x: x, y: y), radius: 3, startAngle: 0, endAngle: .pi*2, clockwise: true).fill()
         }
 
-        // 5歳刻みラベル
         for (i, label) in labels.enumerated() {
             guard i % 5 == 0 else { continue }
-            let x = CGFloat(i) * (barWidth + spacing)
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing)
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 9),
                 .foregroundColor: UIColor.label

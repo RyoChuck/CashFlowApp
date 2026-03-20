@@ -1,4 +1,3 @@
-
 import UIKit
 
 class GraphViewController: UIViewController {
@@ -52,6 +51,7 @@ class GraphViewController: UIViewController {
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.maximumNumberOfTouches = 1
+        pan.delegate = self
         view.addGestureRecognizer(pan)
 
         setOrangeTitleView("グラフ")
@@ -96,6 +96,9 @@ class GraphViewController: UIViewController {
     }
 
     func updateGraph() {
+        let availableWidth = scrollView.bounds.width
+        guard availableWidth > 0 else { return }
+
         let currentAge = IncomeViewController.loadCurrentAge()
         let endAge = 88
         let years = max(endAge - currentAge, 1)
@@ -149,9 +152,9 @@ class GraphViewController: UIViewController {
         }
 
         let income = IncomeViewController.totalMonthlyIncome()
-        let balance = income - monthlyExpense
         summaryLabel.text = "月収入：¥\(Int(income).formatted())\n月支出：¥\(Int(monthlyExpense).formatted())"
         summaryLabel.textColor = .systemBlue
+
         var colors: [UIColor] = [.systemBlue, .systemOrange, .systemGreen]
         for i in 0..<expenseEvents.count {
             colors.append(GraphViewController.eventColors[i % GraphViewController.eventColors.count])
@@ -160,9 +163,9 @@ class GraphViewController: UIViewController {
 
         legendView.subviews.forEach { $0.removeFromSuperview() }
         var legendItems: [(String, UIColor)] = [
-            ("生活費",    .systemBlue),
-            ("自動車",    .systemOrange),
-            ("住宅",      .systemGreen),
+            ("生活費", .systemBlue),
+            ("自動車", .systemOrange),
+            ("住宅",   .systemGreen),
         ]
         for (i, event) in expenseEvents.enumerated() {
             legendItems.append((event.name, GraphViewController.eventColors[i % GraphViewController.eventColors.count]))
@@ -171,12 +174,13 @@ class GraphViewController: UIViewController {
         legendItems.append(("収入",   .systemRed))
         setupLegend(items: legendItems)
 
-        let availableWidth = scrollView.bounds.width
-        let barWidth: CGFloat = max(8, (availableWidth - 8) / CGFloat(years) - 4)
+        // 全年数がぴったり収まるように逆算
         let spacing: CGFloat = 4
-        let graphWidth = CGFloat(years) * (barWidth + spacing) + 8
+        let leftPadding: CGFloat = 10
+        let barWidth: CGFloat = max(1, (availableWidth - leftPadding - spacing * CGFloat(years - 1)) / CGFloat(years))
+        let graphWidth = leftPadding + CGFloat(years) * (barWidth + spacing) - spacing
         let graphHeight: CGFloat = scrollView.bounds.height > 0 ? scrollView.bounds.height : 400
-        let totalWidth = max(graphWidth, availableWidth)  // ← スクロール修正
+        let totalWidth = max(graphWidth, availableWidth)
 
         let maxBar = barData.map { $0.reduce(0, +) }.max() ?? 1
         let maxLine = lineData.max() ?? 1
@@ -186,8 +190,6 @@ class GraphViewController: UIViewController {
         yAxisView.graphHeight = graphHeight
         yAxisView.setNeedsDisplay()
 
-        let offsetX: CGFloat = graphWidth < availableWidth ? (availableWidth - graphWidth) / 2 : 0
-
         graphView.frame = CGRect(x: 0, y: 0, width: totalWidth, height: graphHeight)
         scrollView.contentSize = CGSize(width: totalWidth, height: graphHeight)
 
@@ -196,10 +198,12 @@ class GraphViewController: UIViewController {
         graphView.labels = labels
         graphView.barWidth = barWidth
         graphView.spacing = spacing
+        graphView.leftPadding = leftPadding
         graphView.maxValue = maxValue
         graphView.colors = colors
-        graphView.offsetX = offsetX
         graphView.setNeedsDisplay()
+
+        baseBarWidth = barWidth
     }
 
     func livingYearly() -> Double {
@@ -228,14 +232,14 @@ class GraphViewController: UIViewController {
             baseBarWidth = graphView.barWidth
         }
         if gesture.state == .changed {
-            let translation = gesture.translation(in: scrollView)
-            // 上スワイプ(+y)で横長、下スワイプ(-y)で縮小
+            let translation = gesture.translation(in: view)
             let scale = 1.0 - translation.y / 150.0
-            let newWidth = max(4, min(80, baseBarWidth * scale))
+            let newWidth = max(1, min(80, baseBarWidth * scale))
             let currentAge = IncomeViewController.loadCurrentAge()
             let years = max(88 - currentAge, 1)
             let spacing: CGFloat = 4
-            let graphWidth = CGFloat(years) * (newWidth + spacing) + 8
+            let leftPadding: CGFloat = 10
+            let graphWidth = leftPadding + CGFloat(years) * (newWidth + spacing) - spacing
             let graphHeight = scrollView.bounds.height
             let totalWidth = max(graphWidth, scrollView.bounds.width)
 
@@ -243,9 +247,6 @@ class GraphViewController: UIViewController {
             graphView.frame = CGRect(x: 0, y: 0, width: totalWidth, height: graphHeight)
             scrollView.contentSize = CGSize(width: totalWidth, height: graphHeight)
 
-            let offsetX: CGFloat = graphWidth < scrollView.bounds.width ? (scrollView.bounds.width - graphWidth) / 2 : 0
-            graphView.offsetX = offsetX
-            // 縮めたとき全体が見えるようにスクロール位置をリセット
             if graphWidth <= scrollView.bounds.width {
                 scrollView.contentOffset = .zero
             }
@@ -254,35 +255,89 @@ class GraphViewController: UIViewController {
     }
 
     func setupLegend(items: [(String, UIColor)]) {
-        let itemWidth: CGFloat = 85
         let availableWidth = view.bounds.width - 32
-        let itemsPerRow = max(1, Int(availableWidth / itemWidth))
+        let itemSpacing: CGFloat = 6
+        let dotSize: CGFloat = 12
+        let textSpacing: CGFloat = 4
+        let rowHeight: CGFloat = 22
+        let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11)]
+
+        var rows: [[(String, UIColor)]] = []
+        var currentRow: [(String, UIColor)] = []
+        var rowWidth: CGFloat = 0
+
+        for (name, color) in items {
+            let isIncome = name == "収入"
+            let textWidth = (name as NSString).size(withAttributes: attrs).width
+            let iconWidth: CGFloat = isIncome ? 20 : dotSize
+            let itemWidth = iconWidth + textSpacing + textWidth + itemSpacing
+
+            if rowWidth + itemWidth > availableWidth && !currentRow.isEmpty {
+                rows.append(currentRow)
+                currentRow = []
+                rowWidth = 0
+            }
+            currentRow.append((name, color))
+            rowWidth += itemWidth
+        }
+        if !currentRow.isEmpty { rows.append(currentRow) }
+
         var y: CGFloat = 0
-        var rowStart = 0
+        for row in rows {
+            let totalRowWidth = row.reduce(CGFloat(0)) { total, item in
+                let isIncome = item.0 == "収入"
+                let textWidth = (item.0 as NSString).size(withAttributes: attrs).width
+                let iconWidth: CGFloat = isIncome ? 20 : dotSize
+                return total + iconWidth + textSpacing + textWidth + itemSpacing
+            }
+            var x = (availableWidth - totalRowWidth) / 2
 
-        while rowStart < items.count {
-            let rowEnd = min(rowStart + itemsPerRow, items.count)
-            let rowCount = rowEnd - rowStart
-            let rowWidth = CGFloat(rowCount) * itemWidth
-            let rowOffsetX = (availableWidth - rowWidth) / 2
+            for (name, color) in row {
+                let isIncome = name == "収入"
+                let textWidth = (name as NSString).size(withAttributes: attrs).width
+                let iconWidth: CGFloat = isIncome ? 20 : dotSize
 
-            for j in rowStart..<rowEnd {
-                let (name, color) = items[j]
-                let x = rowOffsetX + CGFloat(j - rowStart) * itemWidth
+                if isIncome {
+                    let iconView = UIView(frame: CGRect(x: x, y: y + 4, width: 20, height: 12))
+                    let line = UIView(frame: CGRect(x: 0, y: 5.5, width: 20, height: 1.5))
+                    line.backgroundColor = color
+                    let dot = UIView(frame: CGRect(x: 4, y: 2, width: 8, height: 8))
+                    dot.backgroundColor = color
+                    dot.layer.cornerRadius = 4
+                    iconView.addSubview(line)
+                    iconView.addSubview(dot)
+                    legendView.addSubview(iconView)
+                } else {
+                    let dot = UIView(frame: CGRect(x: x, y: y + 4, width: dotSize, height: dotSize))
+                    dot.backgroundColor = color
+                    dot.layer.cornerRadius = dotSize / 2
+                    legendView.addSubview(dot)
+                }
 
-                let dot = UIView(frame: CGRect(x: x, y: y + 4, width: 12, height: 12))
-                dot.backgroundColor = color
-                dot.layer.cornerRadius = 6
-                legendView.addSubview(dot)
-
-                let label = UILabel(frame: CGRect(x: x + 16, y: y, width: 70, height: 20))
+                let label = UILabel(frame: CGRect(x: x + iconWidth + textSpacing, y: y + 1, width: textWidth, height: 18))
                 label.text = name
                 label.font = UIFont.systemFont(ofSize: 11)
                 legendView.addSubview(label)
+
+                x += iconWidth + textSpacing + textWidth + itemSpacing
             }
-            rowStart = rowEnd
-            y += 22
+            y += rowHeight
         }
+    }
+}
+
+// MARK: - UIGestureRecognizerDelegate
+extension GraphViewController: UIGestureRecognizerDelegate {
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.y) > abs(velocity.x)
     }
 }
 
@@ -326,9 +381,9 @@ class BarGraphView: UIView {
     var labels: [String] = []
     var barWidth: CGFloat = 16
     var spacing: CGFloat = 4
+    var leftPadding: CGFloat = 10
     var maxValue: Double = 1
     var colors: [UIColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPink]
-    var offsetX: CGFloat = 0
 
     override func draw(_ rect: CGRect) {
         guard !barData.isEmpty else { return }
@@ -352,7 +407,7 @@ class BarGraphView: UIView {
         }
 
         for (i, bars) in barData.enumerated() {
-            let x = offsetX + CGFloat(i) * (barWidth + spacing)
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing)
             var yOffset: CGFloat = topPadding + graphHeight
 
             for (j, value) in bars.enumerated() {
@@ -365,7 +420,6 @@ class BarGraphView: UIView {
                 UIBezierPath(roundedRect: barRect, cornerRadius: 1).fill()
             }
 
-            // 5歳刻みでラベル表示
             if i % 5 == 0 {
                 let label = labels[i]
                 let attrs: [NSAttributedString.Key: Any] = [
@@ -373,7 +427,7 @@ class BarGraphView: UIView {
                     .foregroundColor: UIColor.label
                 ]
                 let labelSize = (label as NSString).size(withAttributes: attrs)
-                let centerX = offsetX + CGFloat(i) * (barWidth + spacing) + barWidth / 2
+                let centerX = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
                 (label as NSString).draw(
                     at: CGPoint(x: centerX - labelSize.width / 2, y: topPadding + graphHeight + 4),
                     withAttributes: attrs
@@ -387,7 +441,7 @@ class BarGraphView: UIView {
         linePath.lineWidth = 2
 
         for (i, value) in lineData.enumerated() {
-            let x = offsetX + CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
             let y = topPadding + graphHeight - CGFloat(value / maxValue) * graphHeight
             if i == 0 { linePath.move(to: CGPoint(x: x, y: y)) }
             else { linePath.addLine(to: CGPoint(x: x, y: y)) }

@@ -173,11 +173,26 @@ class IncomeViewController: UIViewController {
     // MARK: - 年金計算（本人）
     static func estimatedYearlyPension() -> (national: Double, employee: Double, total: Double) {
         let settings = loadPensionSettings()
+
+        // 国民年金（老齢基礎年金）
+        // 満額795,000円 × 加入月数/480月
         let totalNationalMonths = (settings.employeeYears + settings.nationalOnlyYears) * 12
         let nationalYearly = 795_000.0 * Double(min(totalNationalMonths, 480)) / 480.0
-        let avgMonthlyIncome = totalMonthlyIncome()
+
+        // 厚生年金（老齢厚生年金）
+        // 計算ベース = 給与月収 + ボーナス月割（副業・その他収入は社会保険対象外のため除外）
+        let monthlySalary = loadIncome(category: "給与・月収")
+        let bonusAmount = loadIncome(category: "ボーナス")
+        let bonusTimes = Double(loadBonusTimes())
+        let avgMonthlyBonus = (bonusAmount * bonusTimes) / 12.0
+
+        // 標準報酬月額 = 給与 + ボーナス月割
+        let standardMonthlyRemuneration = monthlySalary + avgMonthlyBonus
+
+        // 厚生年金 = 平均標準報酬月額 × 5.481/1000 × 加入月数
         let employeeMonths = settings.employeeYears * 12
-        let employeeYearly = avgMonthlyIncome * 0.005481 * Double(employeeMonths)
+        let employeeYearly = standardMonthlyRemuneration * 0.005481 * Double(employeeMonths)
+
         return (nationalYearly, employeeYearly, nationalYearly + employeeYearly)
     }
 

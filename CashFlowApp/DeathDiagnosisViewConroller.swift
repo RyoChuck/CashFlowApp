@@ -38,8 +38,8 @@ class DeathDiagnosisViewController: UIViewController {
     var kids: [Child] = []
     var educationSettings: [EducationSetting] = []
 
-    var educationSection: Int { return categoryGroups.count + 1 }
-    var eventSection: Int { return categoryGroups.count + 2 }
+    var educationSection: Int { return categoryGroups.count }
+    var eventSection: Int { return categoryGroups.count + 1 }
 
     // MARK: - 死亡診断データの保存・読み込み
     static func saveDiagnosisData(expenses: [String: Double], incomes: [String: Double], asset: Double, insurance: Double, debt: Double) {
@@ -82,7 +82,6 @@ class DeathDiagnosisViewController: UIViewController {
             }
         }
 
-        // 中高齢寡婦加算：死亡時点で妻が40歳以上65歳未満 かつ 子なし
         var chukoreikafuKazan: Double = 0
         let spouseSettings = IncomeViewController.loadSpouseSettings()
         let spouseAgeAtDeath = spouseSettings.currentAge
@@ -93,7 +92,7 @@ class DeathDiagnosisViewController: UIViewController {
         return survivorEmployee + survivorNational + chukoreikafuKazan
     }
 
-    // MARK: - 遺族年金計算（年齢別・子供の成長・中高齢寡婦加算考慮）
+    // MARK: - 遺族年金計算（年齢別）
     func calcSurvivorPensionAtAge(age: Int) -> Double {
         let currentAge = IncomeViewController.loadCurrentAge()
         let yearsFromNow = age - currentAge
@@ -117,7 +116,6 @@ class DeathDiagnosisViewController: UIViewController {
             }
         }
 
-        // 中高齢寡婦加算
         var chukoreikafuKazan: Double = 0
         let spouseSettings = IncomeViewController.loadSpouseSettings()
         let spouseAgeAtDeath = spouseSettings.currentAge
@@ -125,24 +123,19 @@ class DeathDiagnosisViewController: UIViewController {
 
         let hadEligibleChildAtDeath = kids.contains { $0.currentAge < 18 }
         if hadEligibleChildAtDeath {
-            // 死亡時子あり→子が18歳超えた後、死亡時妻40歳以上なら加算
             if !hasEligibleChild && spouseAgeAtDeath >= 40 && spouseAgeAtTime < 65 {
                 chukoreikafuKazan = 612_000
             }
         } else {
-            // 死亡時子なし→死亡時妻40歳以上なら65歳まで加算
             if spouseAgeAtDeath >= 40 && spouseAgeAtTime < 65 {
                 chukoreikafuKazan = 612_000
             }
-            // 死亡時妻39歳以下は40歳になっても加算なし
         }
 
         return survivorEmployee + survivorNational + chukoreikafuKazan
     }
 
     // MARK: - 必要保障額計算
-    // 毎年の赤字を全て足し合わせた金額＝必要保障額
-    // →初年度が最大になり、年齢とともに逓減する
     func calcRequiredInsurance(atDeathAge deathAge: Int) -> Double {
         let currentAge = IncomeViewController.loadCurrentAge()
         let endAge = 88
@@ -151,18 +144,14 @@ class DeathDiagnosisViewController: UIViewController {
         for i in 0..<max(endAge - deathAge, 1) {
             let age = deathAge + i
 
-            // 遺族年金（年齢別）
             let survivorPensionYearly = calcSurvivorPensionAtAge(age: age)
             var yearlyIncome = survivorPensionYearly
-            // 遺族年金以外の収入（配偶者給与など）
             for cat in incomeCategories {
                 yearlyIncome += (diagnosisIncomes[cat] ?? 0) * 12
             }
 
-            // 生活費・住宅費など月額支出
             let yearlyExpense = totalMonthlyExpense() * 12
 
-            // 教育費（その年の子供の年齢で計算）
             var yearlyEducation: Double = 0
             for kid in kids {
                 let yearsFromNow = age - currentAge
@@ -176,7 +165,6 @@ class DeathDiagnosisViewController: UIViewController {
                 }
             }
 
-            // イベント支出
             var eventExpense: Double = 0
             for event in expenseEvents {
                 let start = event.startAge > 0 ? event.startAge : deathAge
@@ -187,7 +175,6 @@ class DeathDiagnosisViewController: UIViewController {
             }
 
             let balance = yearlyIncome - yearlyExpense - yearlyEducation - eventExpense
-            // 赤字の年だけ合計
             if balance < 0 {
                 totalDeficit += abs(balance)
             }
@@ -277,7 +264,6 @@ class DeathDiagnosisViewController: UIViewController {
             currentAsset = ForecastViewController.loadCurrentAsset()
         }
 
-        // 遺族年金は毎回最新の設定で再計算
         let pension = IncomeViewController.estimatedYearlyPension()
         diagnosisIncomes["遺族年金（自動）"] = calcSurvivorPension(pension: pension) / 12
 
@@ -372,7 +358,7 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
 
     func numberOfSections(in tableView: UITableView) -> Int {
         if segmentControl.selectedSegmentIndex == 0 {
-            return 1 + categoryGroups.count + 1 + (expenseEvents.isEmpty ? 0 : 1)
+            return categoryGroups.count + 1 + (expenseEvents.isEmpty ? 0 : 1)
         } else {
             return 2
         }
@@ -380,8 +366,7 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         if segmentControl.selectedSegmentIndex == 0 {
-            if section == 0 { return "初期資産・負債" }
-            let groupIndex = section - 1
+            let groupIndex = section
             if groupIndex < categoryGroups.count { return categoryGroups[groupIndex].title }
             if section == educationSection { return "教育費" }
             return "イベント関連支出"
@@ -392,8 +377,7 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if segmentControl.selectedSegmentIndex == 0 {
-            if section == 0 { return 3 }
-            let groupIndex = section - 1
+            let groupIndex = section
             if groupIndex < categoryGroups.count { return categoryGroups[groupIndex].items.count }
             if section == educationSection {
                 if kids.isEmpty { return 1 }
@@ -410,24 +394,8 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
 
         if segmentControl.selectedSegmentIndex == 0 {
-            if indexPath.section == 0 {
-                let cell = tableView.dequeueReusableCell(withIdentifier: "DiagnosisInputCell", for: indexPath) as! DiagnosisInputCell
-                switch indexPath.row {
-                case 0:
-                    cell.configure(title: "現在の資産", unit: "万円", value: currentAsset / 10000)
-                    cell.onValueChanged = { [weak self] val in self?.currentAsset = val * 10000 }
-                case 1:
-                    cell.configure(title: "生命保険受取額", unit: "万円", value: lifeInsurance / 10000)
-                    cell.onValueChanged = { [weak self] val in self?.lifeInsurance = val * 10000 }
-                case 2:
-                    cell.configure(title: "その他負債", unit: "万円", value: otherDebt / 10000)
-                    cell.onValueChanged = { [weak self] val in self?.otherDebt = val * 10000 }
-                default: break
-                }
-                return cell
-            }
 
-            let groupIndex = indexPath.section - 1
+            let groupIndex = indexPath.section
             if groupIndex < categoryGroups.count {
                 let item = categoryGroups[groupIndex].items[indexPath.row]
                 let amount = diagnosisExpenses[item.name] ?? 0
@@ -620,23 +588,24 @@ class InsuranceGraphViewController: UIViewController {
         let availableWidth = scrollView.bounds.width
         guard availableWidth > 0 else { return }
 
-        let barWidth: CGFloat = max(8, (availableWidth - 8) / CGFloat(years) - 4)
         let spacing: CGFloat = 4
-        let graphWidth = CGFloat(years) * (barWidth + spacing) + 8
+        let leftPadding: CGFloat = 10
+        let barWidth: CGFloat = max(1, (availableWidth - leftPadding - spacing * CGFloat(years - 1)) / CGFloat(years))
+        let graphWidth = leftPadding + CGFloat(years) * (barWidth + spacing) - spacing
         let graphHeight: CGFloat = scrollView.bounds.height > 0 ? scrollView.bounds.height : 400
-        let totalWidth = max(graphWidth, availableWidth)
 
         yAxisView.maxValue = maxValue
         yAxisView.graphHeight = graphHeight
         yAxisView.setNeedsDisplay()
 
-        graphView.frame = CGRect(x: 0, y: 0, width: totalWidth, height: graphHeight)
-        scrollView.contentSize = CGSize(width: totalWidth, height: graphHeight)
+        graphView.frame = CGRect(x: 0, y: 0, width: max(graphWidth, availableWidth), height: graphHeight)
+        scrollView.contentSize = CGSize(width: max(graphWidth, availableWidth), height: graphHeight)
 
         graphView.insuranceData = insuranceData
         graphView.labels = labels
         graphView.barWidth = barWidth
         graphView.spacing = spacing
+        graphView.leftPadding = leftPadding
         graphView.maxValue = maxValue
         graphView.setNeedsDisplay()
     }
@@ -685,6 +654,7 @@ class InsuranceGraphView: UIView {
     var labels: [String] = []
     var barWidth: CGFloat = 16
     var spacing: CGFloat = 4
+    var leftPadding: CGFloat = 10
     var maxValue: Double = 1
 
     override func draw(_ rect: CGRect) {
@@ -709,7 +679,7 @@ class InsuranceGraphView: UIView {
         }
 
         for (i, value) in insuranceData.enumerated() {
-            let x = CGFloat(i) * (barWidth + spacing)
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing)
             let barH = maxValue > 0 ? CGFloat(value / maxValue) * graphHeight : 0
             let barY = topPadding + graphHeight - barH
             let barRect = CGRect(x: x, y: barY, width: barWidth, height: barH)
@@ -734,7 +704,7 @@ class InsuranceGraphView: UIView {
         UIColor.systemRed.setStroke()
 
         for (i, value) in insuranceData.enumerated() {
-            let x = CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
             let y = topPadding + graphHeight - (maxValue > 0 ? CGFloat(value / maxValue) * graphHeight : 0)
             if i == 0 { linePath.move(to: CGPoint(x: x, y: y)) }
             else { linePath.addLine(to: CGPoint(x: x, y: y)) }
@@ -745,7 +715,7 @@ class InsuranceGraphView: UIView {
 
         for (i, label) in labels.enumerated() {
             guard i % 5 == 0 else { continue }
-            let x = CGFloat(i) * (barWidth + spacing)
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing)
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 9),
                 .foregroundColor: UIColor.label
