@@ -251,19 +251,13 @@ class IncomeViewController: UIViewController {
     let totalLabel: UILabel = {
         let label = UILabel()
         label.textAlignment = .center
-        label.font = UIFont.boldSystemFont(ofSize: 16)
+        label.font = UIFont.boldSystemFont(ofSize: 19)
         label.textColor = .systemBlue
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }()
 
-    let balanceLabel: UILabel = {
-        let label = UILabel()
-        label.textAlignment = .center
-        label.font = UIFont.boldSystemFont(ofSize: 16)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }()
+
 
     var section1RowCount: Int { return incomeCategories.count + 1 }
 
@@ -274,7 +268,6 @@ class IncomeViewController: UIViewController {
         view.backgroundColor = .systemGroupedBackground
 
         view.addSubview(totalLabel)
-        view.addSubview(balanceLabel)
         view.addSubview(tableView)
 
         NSLayoutConstraint.activate([
@@ -282,11 +275,7 @@ class IncomeViewController: UIViewController {
             totalLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             totalLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
 
-            balanceLabel.topAnchor.constraint(equalTo: totalLabel.bottomAnchor, constant: 4),
-            balanceLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            balanceLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-
-            tableView.topAnchor.constraint(equalTo: balanceLabel.bottomAnchor, constant: 8),
+            tableView.topAnchor.constraint(equalTo: totalLabel.bottomAnchor, constant: 8),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -324,8 +313,7 @@ class IncomeViewController: UIViewController {
         let expense = InputViewController.totalMonthlyExpense()
         let balance = income - expense
         totalLabel.text = "月平均収入合計：¥\(Int(income).formatted())"
-        balanceLabel.text = "月収支：¥\(Int(balance).formatted())"
-        balanceLabel.textColor = balance >= 0 ? .systemBlue : .systemRed
+
     }
 
     // MARK: - アラート共通
@@ -575,7 +563,6 @@ class IncomeViewController: UIViewController {
 
 // MARK: - TableView
 extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
-
     func numberOfSections(in tableView: UITableView) -> Int { return 6 }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {

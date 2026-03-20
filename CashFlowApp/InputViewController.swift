@@ -230,7 +230,7 @@ class InputViewController: UIViewController {
     let monthlyTotalLabel: UILabel = {
         let label = UILabel()
         label.textAlignment = .center
-        label.font = UIFont.boldSystemFont(ofSize: 16)
+        label.font = UIFont.boldSystemFont(ofSize: 19)
         label.textColor = .systemRed
         label.translatesAutoresizingMaskIntoConstraints = false
         return label

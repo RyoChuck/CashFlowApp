@@ -6,7 +6,7 @@ class GraphViewController: UIViewController {
     let summaryLabel: UILabel = {
         let label = UILabel()
         label.textAlignment = .center
-        label.font = UIFont.boldSystemFont(ofSize: 14)
+        label.font = UIFont.boldSystemFont(ofSize: 17)
         label.numberOfLines = 2
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
@@ -150,9 +150,8 @@ class GraphViewController: UIViewController {
 
         let income = IncomeViewController.totalMonthlyIncome()
         let balance = income - monthlyExpense
-        summaryLabel.text = "月収入：¥\(Int(income).formatted())　月支出：¥\(Int(monthlyExpense).formatted())\n月収支：¥\(Int(balance).formatted())"
-        summaryLabel.textColor = balance >= 0 ? .systemBlue : .systemRed
-
+        summaryLabel.text = "月収入：¥\(Int(income).formatted())\n月支出：¥\(Int(monthlyExpense).formatted())"
+        summaryLabel.textColor = .systemBlue
         var colors: [UIColor] = [.systemBlue, .systemOrange, .systemGreen]
         for i in 0..<expenseEvents.count {
             colors.append(GraphViewController.eventColors[i % GraphViewController.eventColors.count])
