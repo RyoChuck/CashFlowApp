@@ -477,16 +477,13 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         if section < categoryGroups.count { return categoryGroups[section].title }
-        if section == ageExpenseSection { return "年齢別支出" }
+        if section == ageExpenseSection { return "年齢別支出(今後変化する場合）" }
         if section == educationSection { return "教育費" }
         return "イベント関連支出"
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if section == categoryGroups.count - 1 {
-            let monthly = InputViewController.totalMonthlyExpense()
-            return "月平均支出合計：¥\(Int(monthly).formatted())"
-        }
+
         if section == eventSection {
             return events.isEmpty ? nil : "イベント \(events.count)件"
         }

@@ -65,9 +65,7 @@ class DeathDiagnosisViewController: UIViewController {
         return (expenses, incomes, asset, insurance, debt)
     }
 
-    // MARK: - 遺族年金計算（年額）
-    // ・遺族厚生年金 = 老齢厚生年金 × 3/4
-    // ・遺族基礎年金 = 795,000 + 子供加算（18歳未満の子がいる場合のみ）
+    // MARK: - 遺族年金計算（現時点）
     func calcSurvivorPension(pension: (national: Double, employee: Double, total: Double)) -> Double {
         let survivorEmployee = pension.employee * 0.75
 
@@ -79,21 +77,15 @@ class DeathDiagnosisViewController: UIViewController {
             for kid in kids {
                 if kid.currentAge < 18 {
                     childCount += 1
-                    if childCount <= 2 {
-                        survivorNational += 228_700
-                    } else {
-                        survivorNational += 76_200
-                    }
+                    survivorNational += childCount <= 2 ? 228_700 : 76_200
                 }
             }
         }
 
-        // 中高齢寡婦加算
-        // 条件：夫死亡時点（=現在）で妻が40歳以上65歳未満 かつ 子なし
-        // ※夫死亡時点で妻が30歳以上40歳未満の場合は40歳になっても加算されない
+        // 中高齢寡婦加算：死亡時点で妻が40歳以上65歳未満 かつ 子なし
         var chukoreikafuKazan: Double = 0
         let spouseSettings = IncomeViewController.loadSpouseSettings()
-        let spouseAgeAtDeath = spouseSettings.currentAge  // 現在死亡した場合の妻の年齢
+        let spouseAgeAtDeath = spouseSettings.currentAge
         if !hasEligibleChild && spouseAgeAtDeath >= 40 && spouseAgeAtDeath < 65 {
             chukoreikafuKazan = 612_000
         }
@@ -101,19 +93,18 @@ class DeathDiagnosisViewController: UIViewController {
         return survivorEmployee + survivorNational + chukoreikafuKazan
     }
 
-    // 遺族年金を年齢に応じて計算（子供の成長を考慮）
+    // MARK: - 遺族年金計算（年齢別・子供の成長・中高齢寡婦加算考慮）
     func calcSurvivorPensionAtAge(age: Int) -> Double {
         let currentAge = IncomeViewController.loadCurrentAge()
         let yearsFromNow = age - currentAge
         let pension = IncomeViewController.estimatedYearlyPension()
         let survivorEmployee = pension.employee * 0.75
 
-        // その年齢時点での子供の年齢を計算
-        var survivorNational: Double = 0
         let hasEligibleChild = kids.contains { kid in
-            let childAgeAtTime = kid.currentAge + yearsFromNow
-            return childAgeAtTime < 18
+            (kid.currentAge + yearsFromNow) < 18
         }
+
+        var survivorNational: Double = 0
         if hasEligibleChild {
             survivorNational = 795_000
             var childCount = 0
@@ -121,42 +112,103 @@ class DeathDiagnosisViewController: UIViewController {
                 let childAgeAtTime = kid.currentAge + yearsFromNow
                 if childAgeAtTime < 18 {
                     childCount += 1
-                    if childCount <= 2 {
-                        survivorNational += 228_700
-                    } else {
-                        survivorNational += 76_200
-                    }
+                    survivorNational += childCount <= 2 ? 228_700 : 76_200
                 }
             }
         }
 
         // 中高齢寡婦加算
-        // 夫死亡時点（=現在）の妻の年齢で受給資格を判定
-        // ・死亡時点で妻が40歳以上65歳未満 → 65歳まで加算
-        // ・死亡時点で妻が30歳以上40歳未満 → 40歳になっても加算されない
-        // ・死亡時点で子あり → 子が18歳到達後、妻が40歳以上なら加算開始
         var chukoreikafuKazan: Double = 0
         let spouseSettings = IncomeViewController.loadSpouseSettings()
-        let spouseAgeAtDeath = spouseSettings.currentAge  // 現在死亡した場合
+        let spouseAgeAtDeath = spouseSettings.currentAge
         let spouseAgeAtTime = spouseAgeAtDeath + yearsFromNow
 
-        // 死亡時点で子あり（遺族基礎年金受給中）の場合
         let hadEligibleChildAtDeath = kids.contains { $0.currentAge < 18 }
         if hadEligibleChildAtDeath {
-            // 子が18歳になった後、かつ死亡時点で配偶者が40歳以上だった場合のみ加算
+            // 死亡時子あり→子が18歳超えた後、死亡時妻40歳以上なら加算
             if !hasEligibleChild && spouseAgeAtDeath >= 40 && spouseAgeAtTime < 65 {
                 chukoreikafuKazan = 612_000
             }
-        }else {
-            // 死亡時点で子なし
-            // 死亡時点で妻が40歳以上の場合のみ、65歳まで加算
+        } else {
+            // 死亡時子なし→死亡時妻40歳以上なら65歳まで加算
             if spouseAgeAtDeath >= 40 && spouseAgeAtTime < 65 {
                 chukoreikafuKazan = 612_000
             }
-            // 死亡時点で妻が39歳以下の場合は加算なし（40歳になっても対象外）
+            // 死亡時妻39歳以下は40歳になっても加算なし
         }
 
         return survivorEmployee + survivorNational + chukoreikafuKazan
+    }
+
+    // MARK: - 必要保障額計算
+    // 毎年の赤字を全て足し合わせた金額＝必要保障額
+    // →初年度が最大になり、年齢とともに逓減する
+    func calcRequiredInsurance(atDeathAge deathAge: Int) -> Double {
+        let currentAge = IncomeViewController.loadCurrentAge()
+        let endAge = 88
+        var totalDeficit: Double = 0
+
+        for i in 0..<max(endAge - deathAge, 1) {
+            let age = deathAge + i
+
+            // 遺族年金（年齢別）
+            let survivorPensionYearly = calcSurvivorPensionAtAge(age: age)
+            var yearlyIncome = survivorPensionYearly
+            // 遺族年金以外の収入（配偶者給与など）
+            for cat in incomeCategories {
+                yearlyIncome += (diagnosisIncomes[cat] ?? 0) * 12
+            }
+
+            // 生活費・住宅費など月額支出
+            let yearlyExpense = totalMonthlyExpense() * 12
+
+            // 教育費（その年の子供の年齢で計算）
+            var yearlyEducation: Double = 0
+            for kid in kids {
+                let yearsFromNow = age - currentAge
+                let childAge = kid.currentAge + yearsFromNow
+                for stageDef in Child.defaultCosts {
+                    if stageDef.ageRange.contains(childAge) {
+                        let setting = educationSettings.first(where: { $0.childId == kid.id && $0.stage == stageDef.stage })
+                        let isPrivate = setting?.isPrivate ?? false
+                        yearlyEducation += isPrivate ? stageDef.privateCost : stageDef.publicCost
+                    }
+                }
+            }
+
+            // イベント支出
+            var eventExpense: Double = 0
+            for event in expenseEvents {
+                let start = event.startAge > 0 ? event.startAge : deathAge
+                let amount = diagnosisExpenses[event.name] ?? event.amount
+                if age >= start && event.years > 0 && (age - start) % event.years == 0 {
+                    eventExpense += amount
+                }
+            }
+
+            let balance = yearlyIncome - yearlyExpense - yearlyEducation - eventExpense
+            // 赤字の年だけ合計
+            if balance < 0 {
+                totalDeficit += abs(balance)
+            }
+        }
+
+        return totalDeficit
+    }
+
+    // MARK: - 月支出合計
+    func totalMonthlyExpense() -> Double {
+        var total: Double = 0
+        for group in categoryGroups {
+            for item in group.items {
+                let amount = diagnosisExpenses[item.name] ?? 0
+                let divider = item.isCustomDivider
+                    ? InputViewController.loadDivider(category: item.name)
+                    : item.divider
+                total += amount / Double(max(divider, 1))
+            }
+        }
+        return total
     }
 
     // MARK: - UI
@@ -204,7 +256,6 @@ class DeathDiagnosisViewController: UIViewController {
         kids = InputViewController.loadChildren()
         educationSettings = InputViewController.loadEducationSettings()
 
-        // 保存済みデータがあればそれを使う、なければデフォルト値を設定
         if let saved = DeathDiagnosisViewController.loadDiagnosisData() {
             diagnosisExpenses = saved.expenses
             diagnosisIncomes = saved.incomes
@@ -226,7 +277,7 @@ class DeathDiagnosisViewController: UIViewController {
             currentAsset = ForecastViewController.loadCurrentAsset()
         }
 
-        // 遺族年金は毎回最新の設定で再計算（保存データに関わらず）
+        // 遺族年金は毎回最新の設定で再計算
         let pension = IncomeViewController.estimatedYearlyPension()
         diagnosisIncomes["遺族年金（自動）"] = calcSurvivorPension(pension: pension) / 12
 
@@ -294,71 +345,6 @@ class DeathDiagnosisViewController: UIViewController {
 
     @objc func keyboardWillHide(_ notification: Notification) {
         tableView.contentInset = .zero
-    }
-
-    func totalMonthlyExpense() -> Double {
-        var total: Double = 0
-        for group in categoryGroups {
-            for item in group.items {
-                let amount = diagnosisExpenses[item.name] ?? 0
-                let divider = item.isCustomDivider
-                    ? InputViewController.loadDivider(category: item.name)
-                    : item.divider
-                total += amount / Double(max(divider, 1))
-            }
-        }
-        return total
-    }
-
-    func calcRequiredInsurance(atDeathAge deathAge: Int) -> Double {
-        let currentAge = IncomeViewController.loadCurrentAge()
-        let endAge = 88
-        let initialAsset = currentAsset + lifeInsurance - otherDebt
-        var asset = initialAsset
-        var minAsset = initialAsset
-
-        for i in 0..<max(endAge - deathAge, 1) {
-            let age = deathAge + i
-
-            // 遺族年金はその年の子供の年齢で再計算
-            let survivorPensionYearly = calcSurvivorPensionAtAge(age: age)
-            var yearlyIncome = survivorPensionYearly
-
-            // 遺族年金以外の収入（給与・副業など）も加算
-            for cat in incomeCategories {
-                yearlyIncome += (diagnosisIncomes[cat] ?? 0) * 12
-            }
-
-            let yearlyExpense = totalMonthlyExpense() * 12
-
-            var yearlyEducation: Double = 0
-            for kid in kids {
-                let yearsFromNow = age - currentAge
-                let childAge = kid.currentAge + yearsFromNow
-                for stageDef in Child.defaultCosts {
-                    if stageDef.ageRange.contains(childAge) {
-                        let setting = educationSettings.first(where: { $0.childId == kid.id && $0.stage == stageDef.stage })
-                        let isPrivate = setting?.isPrivate ?? false
-                        yearlyEducation += isPrivate ? stageDef.privateCost : stageDef.publicCost
-                    }
-                }
-            }
-
-            var eventExpense: Double = 0
-            for event in expenseEvents {
-                let start = event.startAge > 0 ? event.startAge : deathAge
-                let amount = diagnosisExpenses[event.name] ?? event.amount
-                if age >= start && event.years > 0 && (age - start) % event.years == 0 {
-                    eventExpense += amount
-                }
-            }
-
-            let balance = yearlyIncome - yearlyExpense - yearlyEducation - eventExpense
-            asset += balance
-            minAsset = min(minAsset, asset)
-        }
-
-        return max(0, -minAsset)
     }
 
     @objc func showGraph() {
@@ -485,7 +471,6 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
                             let yearlyAmount = isPrivate ? stageDef.privateCost : stageDef.publicCost
                             let monthlyAmount = yearlyAmount / 12
                             let isCurrent = stageDef.ageRange.contains(kid.currentAge)
-
                             let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
                             cell.textLabel?.text = (isCurrent ? "▶ " : "") + stageDef.stage
                             cell.textLabel?.font = isCurrent ? UIFont.boldSystemFont(ofSize: 14) : UIFont.systemFont(ofSize: 14)
@@ -514,10 +499,9 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
                 let cell = tableView.dequeueReusableCell(withIdentifier: "BasicCell", for: indexPath)
                 let pension = IncomeViewController.estimatedYearlyPension()
                 let yearlySurvivor = calcSurvivorPension(pension: pension)
-                let monthlySurvivor = yearlySurvivor / 12
                 let hasChild = kids.contains { $0.currentAge < 18 }
                 cell.textLabel?.text = hasChild ? "遺族年金（厚生3/4＋基礎）" : "遺族年金（厚生3/4）"
-                cell.detailTextLabel?.text = "¥\(Int(monthlySurvivor).formatted())円/月"
+                cell.detailTextLabel?.text = "¥\(Int(yearlySurvivor / 12).formatted())円/月"
                 cell.selectionStyle = .none
                 return cell
             } else {
@@ -621,8 +605,12 @@ class InsuranceGraphViewController: UIViewController {
         let maxValue = (insuranceData.max() ?? 1) * 1.1
         let currentRequired = insuranceData.first ?? 0
 
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        let amountStr = formatter.string(from: NSNumber(value: Int(currentRequired / 10000))) ?? "\(Int(currentRequired / 10000))"
+
         if currentRequired > 0 {
-            summaryLabel.text = "現時点の必要保障額：¥\(Int(currentRequired / 10000))万円\n年齢とともに逓減していきます"
+            summaryLabel.text = "現時点の必要保障額：¥\(amountStr)万円\n年齢とともに逓減していきます"
             summaryLabel.textColor = .systemRed
         } else {
             summaryLabel.text = "現時点では保障は不要です✅\n遺族の収支がプラスのため"
@@ -667,14 +655,16 @@ class InsuranceYAxisView: UIView {
         let topPadding: CGFloat = 20
         let bottomPadding: CGFloat = 30
         let drawHeight = graphHeight - topPadding - bottomPadding
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
 
         let ySteps = 4
         for i in 0...ySteps {
             let ratio = Double(i) / Double(ySteps)
             let value = maxValue * (1.0 - ratio)
             let y = topPadding + drawHeight * CGFloat(ratio)
-
-            let labelText = "¥\(Int(value / 10000))万"
+            let valStr = formatter.string(from: NSNumber(value: Int(value / 10000))) ?? "\(Int(value / 10000))"
+            let labelText = "¥\(valStr)万"
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 9),
                 .foregroundColor: UIColor.secondaryLabel
@@ -720,11 +710,11 @@ class InsuranceGraphView: UIView {
 
         for (i, value) in insuranceData.enumerated() {
             let x = CGFloat(i) * (barWidth + spacing)
-            let barH = CGFloat(value / maxValue) * graphHeight
+            let barH = maxValue > 0 ? CGFloat(value / maxValue) * graphHeight : 0
             let barY = topPadding + graphHeight - barH
             let barRect = CGRect(x: x, y: barY, width: barWidth, height: barH)
 
-            let ratio = value / maxValue
+            let ratio = maxValue > 0 ? value / maxValue : 0
             let color: UIColor
             if ratio > 0.6 {
                 color = UIColor.systemRed.withAlphaComponent(0.7)
@@ -745,7 +735,7 @@ class InsuranceGraphView: UIView {
 
         for (i, value) in insuranceData.enumerated() {
             let x = CGFloat(i) * (barWidth + spacing) + barWidth / 2
-            let y = topPadding + graphHeight - CGFloat(value / maxValue) * graphHeight
+            let y = topPadding + graphHeight - (maxValue > 0 ? CGFloat(value / maxValue) * graphHeight : 0)
             if i == 0 { linePath.move(to: CGPoint(x: x, y: y)) }
             else { linePath.addLine(to: CGPoint(x: x, y: y)) }
             UIColor.systemRed.setFill()
@@ -995,10 +985,8 @@ class DeathCashFlowViewController: UIViewController {
         for i in 0..<max(endAge - currentAge, 1) {
             let age = currentAge + i
 
-            // 遺族年金はその年齢での子供の状況で再計算
             let survivorPensionYearly = calcSurvivorPensionAtAge?(age) ?? 0
             var yearlyIncome = survivorPensionYearly
-            // 遺族年金以外の収入も加算
             for cat in incomeCategories {
                 yearlyIncome += (diagnosisIncomes[cat] ?? 0) * 12
             }

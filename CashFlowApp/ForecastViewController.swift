@@ -31,7 +31,7 @@ class ForecastViewController: UIViewController {
     let summaryLabel: UILabel = {
         let label = UILabel()
         label.textAlignment = .center
-        label.font = UIFont.boldSystemFont(ofSize: 13)
+        label.font = UIFont.boldSystemFont(ofSize: 19)
         label.numberOfLines = 3
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
@@ -123,6 +123,7 @@ class ForecastViewController: UIViewController {
 
         let asset = ForecastViewController.loadCurrentAsset()
         assetField.text = asset > 0 ? "\(Int(asset / 10000))" : ""
+        assetField.placeholder = "0"
 
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
@@ -253,7 +254,11 @@ class ForecastViewController: UIViewController {
 
         let finalAsset = assetData.last ?? 0
         let zeroAge = assetData.enumerated().first(where: { $0.element <= 0 })
-        var summaryText = "88歳時の資産：¥\(Int(finalAsset / 10000))万円"
+        
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        let finalAssetStr = formatter.string(from: NSNumber(value: Int(finalAsset / 10000))) ?? "\(Int(finalAsset / 10000))"
+        var summaryText = "88歳時の資産：¥\(finalAssetStr)万円"
         if let zero = zeroAge {
             summaryText += "\n⚠️ \(currentAge + zero.offset)歳で資産がなくなります"
         } else {
