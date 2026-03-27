@@ -253,6 +253,8 @@ class InputViewController: UIViewController {
 
         view.addSubview(monthlyTotalLabel)
         view.addSubview(tableView)
+        
+    
 
         NSLayoutConstraint.activate([
             monthlyTotalLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),

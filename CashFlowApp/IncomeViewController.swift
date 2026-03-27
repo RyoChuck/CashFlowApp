@@ -38,7 +38,15 @@ struct IncomeEvent: Codable {
 struct AgeIncome: Codable {
     let id: String
     let age: Int
-    let yearlyAmount: Double
+    let yearlyAmount: Double        // 手取り年収
+    var grossYearlyAmount: Double   // ✅ 額面年収（任意・年金計算に使用）
+
+    init(id: String, age: Int, yearlyAmount: Double, grossYearlyAmount: Double = 0) {
+        self.id = id
+        self.age = age
+        self.yearlyAmount = yearlyAmount
+        self.grossYearlyAmount = grossYearlyAmount
+    }
 }
 
 struct PensionSettings: Codable {
@@ -118,6 +126,15 @@ class IncomeViewController: UIViewController {
         return val > 0 ? val : 30
     }
 
+    // ✅ 額面年収（基本収入用）
+    static func saveGrossYearlyIncome(_ amount: Double) {
+        UserDefaults.standard.set(amount, forKey: "gross_yearly_income")
+    }
+
+    static func loadGrossYearlyIncome() -> Double {
+        return UserDefaults.standard.double(forKey: "gross_yearly_income")
+    }
+
     static func saveIncomeEvents(_ events: [IncomeEvent]) {
         if let data = try? JSONEncoder().encode(events) {
             UserDefaults.standard.set(data, forKey: "income_events")
@@ -175,19 +192,21 @@ class IncomeViewController: UIViewController {
         let settings = loadPensionSettings()
 
         // 国民年金（老齢基礎年金）
-        // 満額795,000円 × 加入月数/480月
         let totalNationalMonths = (settings.employeeYears + settings.nationalOnlyYears) * 12
         let nationalYearly = 795_000.0 * Double(min(totalNationalMonths, 480)) / 480.0
 
-        // 厚生年金（老齢厚生年金）
-        // 計算ベース = 給与月収 + ボーナス月割（副業・その他収入は社会保険対象外のため除外）
-        let monthlySalary = loadIncome(category: "給与・月収")
-        let bonusAmount = loadIncome(category: "ボーナス")
-        let bonusTimes = Double(loadBonusTimes())
-        let avgMonthlyBonus = (bonusAmount * bonusTimes) / 12.0
-
-        // 標準報酬月額 = 給与 + ボーナス月割
-        let standardMonthlyRemuneration = monthlySalary + avgMonthlyBonus
+        // ✅ 標準報酬月額：額面年収が入力されていればそちらを優先
+        let standardMonthlyRemuneration: Double
+        let grossYearly = loadGrossYearlyIncome()
+        if grossYearly > 0 {
+            standardMonthlyRemuneration = grossYearly / 12.0
+        } else {
+            let monthlySalary = loadIncome(category: "給与・月収")
+            let bonusAmount = loadIncome(category: "ボーナス")
+            let bonusTimes = Double(loadBonusTimes())
+            let avgMonthlyBonus = (bonusAmount * bonusTimes) / 12.0
+            standardMonthlyRemuneration = monthlySalary + avgMonthlyBonus
+        }
 
         // 厚生年金 = 平均標準報酬月額 × 5.481/1000 × 加入月数
         let employeeMonths = settings.employeeYears * 12
@@ -215,7 +234,6 @@ class IncomeViewController: UIViewController {
         let spouse = loadSpouseSettings()
         let myCurrentAge = loadCurrentAge()
 
-        // 本人収入
         var income: Double
         if ageIncomes.isEmpty {
             income = baseYearly
@@ -224,21 +242,17 @@ class IncomeViewController: UIViewController {
             income = applicable.first?.yearlyAmount ?? baseYearly
         }
 
-        // 本人年金
         if age >= mySettings.pensionStartAge {
             income += estimatedYearlyPension().total
         }
 
-        // 配偶者の年齢換算
         let spouseAge = spouse.currentAge + (age - myCurrentAge)
 
-        // 配偶者収入（就労終了年齢まで）
         if spouseAge < spouse.workEndAge && spouse.monthlyIncome > 0 {
             let spouseBonus = spouse.bonusAmount * Double(spouse.bonusTimes)
             income += spouse.monthlyIncome * 12 + spouseBonus
         }
 
-        // 配偶者年金
         if spouseAge >= spouse.pensionStartAge {
             income += estimatedSpousePension().total
         }
@@ -272,9 +286,8 @@ class IncomeViewController: UIViewController {
         return label
     }()
 
-
-
-    var section1RowCount: Int { return incomeCategories.count + 1 }
+    // ✅ 基本収入セクション: カテゴリ4行 + 手取り年収 + 額面年収 = 6行
+    var section1RowCount: Int { return incomeCategories.count + 2 }
 
     // MARK: - ライフサイクル
     override func viewDidLoad() {
@@ -302,6 +315,7 @@ class IncomeViewController: UIViewController {
         tableView.register(IncomeEventCell.self, forCellReuseIdentifier: "IncomeEventCell")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AddCell")
         tableView.register(CurrentIncomeCell.self, forCellReuseIdentifier: "CurrentIncomeCell")
+        tableView.register(GrossIncomeCell.self, forCellReuseIdentifier: "GrossIncomeCell")  // ✅
 
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -325,10 +339,7 @@ class IncomeViewController: UIViewController {
 
     func updateTotals() {
         let income = IncomeViewController.totalMonthlyIncome()
-        let expense = InputViewController.totalMonthlyExpense()
-        let balance = income - expense
         totalLabel.text = "月平均収入合計：¥\(Int(income).formatted())"
-
     }
 
     // MARK: - アラート共通
@@ -365,25 +376,37 @@ class IncomeViewController: UIViewController {
         present(alert, animated: true)
     }
 
+    // ✅ 年齢別年収アラート：手取り＋額面の両方を入力
     func showAgeIncomeAlert(editing item: AgeIncome? = nil) {
-        let alert = UIAlertController(title: "年齢別年収", message: "年齢と年収を入力してください", preferredStyle: .alert)
+        let alert = UIAlertController(title: "年齢別年収", message: "年齢・手取り年収・額面年収を入力してください", preferredStyle: .alert)
         alert.addTextField { tf in
             tf.placeholder = "年齢（例：40）"
             tf.keyboardType = .numberPad
             tf.text = item != nil ? "\(item!.age)" : ""
         }
         alert.addTextField { tf in
-            tf.placeholder = "年収（例：6000000）"
+            tf.placeholder = "手取り年収（例：5000000）"
             tf.keyboardType = .decimalPad
             tf.text = item != nil ? "\(Int(item!.yearlyAmount))" : ""
+        }
+        alert.addTextField { tf in
+            tf.placeholder = "額面年収（例：6000000）※年金計算に使用"
+            tf.keyboardType = .decimalPad
+            tf.text = item != nil && item!.grossYearlyAmount > 0 ? "\(Int(item!.grossYearlyAmount))" : ""
         }
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
         alert.addAction(UIAlertAction(title: item != nil ? "更新" : "追加", style: .default) { [weak self] _ in
             guard let self = self,
                   let ageText = alert.textFields?[0].text, let age = Int(ageText),
                   let amountText = alert.textFields?[1].text, let amount = Double(amountText) else { return }
+            let grossAmount = Double(alert.textFields?[2].text ?? "") ?? 0
             var updated = IncomeViewController.loadAgeIncomes()
-            let newItem = AgeIncome(id: item?.id ?? UUID().uuidString, age: age, yearlyAmount: amount)
+            let newItem = AgeIncome(
+                id: item?.id ?? UUID().uuidString,
+                age: age,
+                yearlyAmount: amount,
+                grossYearlyAmount: grossAmount
+            )
             if let item = item, let idx = updated.firstIndex(where: { $0.id == item.id }) {
                 updated[idx] = newItem
             } else {
@@ -564,6 +587,7 @@ class IncomeViewController: UIViewController {
     func findActiveTextField() -> UITextField? {
         for cell in tableView.visibleCells {
             if let c = cell as? IncomeCell, c.amountField.isFirstResponder { return c.amountField }
+            if let c = cell as? GrossIncomeCell, c.amountField.isFirstResponder { return c.amountField }
         }
         return nil
     }
@@ -571,6 +595,7 @@ class IncomeViewController: UIViewController {
     func findIndexPath(for textField: UITextField) -> IndexPath? {
         for cell in tableView.visibleCells {
             if let c = cell as? IncomeCell, c.amountField === textField { return tableView.indexPath(for: c) }
+            if let c = cell as? GrossIncomeCell, c.amountField === textField { return tableView.indexPath(for: c) }
         }
         return nil
     }
@@ -580,25 +605,65 @@ class IncomeViewController: UIViewController {
 extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
     func numberOfSections(in tableView: UITableView) -> Int { return 6 }
 
+    
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch section {
-        case 0: return "基本情報"
-        case 1: return "基本収入（月平均）"
-        case 2: return "年齢別年収(上記の年収に上書きされます）"
-        case 3: return "年金設定（本人）"
-        case 4: return "配偶者"
-        case 5: return "収入イベント"
-        default: return nil
-        }
+        return nil
     }
 
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        let titles = ["基本情報", "基本収入（月平均）", "年齢別年収(上記の年収に上書きされます）", "年金設定（本人）", "配偶者", "収入イベント"]
+        guard section < titles.count else { return nil }
+
+        let container = UIView()
+        container.backgroundColor = .clear
+
+        let titleLabel = UILabel()
+        titleLabel.text = titles[section]
+        titleLabel.font = UIFont.systemFont(ofSize: 13, weight: .regular)
+        titleLabel.textColor = .secondaryLabel
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(titleLabel)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
+            titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+
+        // ✅ セクション1だけ「手取り」バッジを追加
+        if section == 1 {
+            let badge = UILabel()
+            badge.text = "手取り"
+            badge.font = UIFont.boldSystemFont(ofSize: 11)
+            badge.textColor = .white
+            badge.backgroundColor = .systemBlue
+            badge.layer.cornerRadius = 4
+            badge.clipsToBounds = true
+            badge.textAlignment = .center
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(badge)
+
+            NSLayoutConstraint.activate([
+                badge.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 6),
+                badge.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+                badge.widthAnchor.constraint(equalToConstant: 44),
+                badge.heightAnchor.constraint(equalToConstant: 18),
+            ])
+        }
+
+        return container
+    }
+
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        return 32
+    }
+    
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
         case 0: return 1
         case 1: return section1RowCount
         case 2: return ageIncomes.count + 1
         case 3: return 5
-        case 4: return 9  // 年齢・給与・ボーナス額・ボーナス回数・就労終了・厚生年金・国民年金・受給開始・推定年金
+        case 4: return 9
         case 5: return incomeEvents.count + 1
         default: return 0
         }
@@ -620,6 +685,8 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
         // セクション1：基本収入
         if indexPath.section == 1 {
             let categoryCount = incomeCategories.count
+
+            // 収入カテゴリ行（0〜3）
             if indexPath.row < categoryCount {
                 let cell = tableView.dequeueReusableCell(withIdentifier: "IncomeCell", for: indexPath) as! IncomeCell
                 let item = incomeCategories[indexPath.row]
@@ -633,10 +700,24 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
                 }
                 return cell
             }
-            let cell = tableView.dequeueReusableCell(withIdentifier: "CurrentIncomeCell", for: indexPath) as! CurrentIncomeCell
-            let yearlyIncome = IncomeViewController.totalMonthlyIncome() * 12
-            cell.leftLabel.text = "現在年収（自動計算）"
-            cell.rightLabel.text = "¥\(Int(yearlyIncome / 10000))万円"
+
+            // 手取り年収（自動計算）行
+            if indexPath.row == categoryCount {
+                let cell = tableView.dequeueReusableCell(withIdentifier: "CurrentIncomeCell", for: indexPath) as! CurrentIncomeCell
+                let yearlyIncome = IncomeViewController.totalMonthlyIncome() * 12
+                cell.leftLabel.text = "現在年収（自動計算）"
+                cell.rightLabel.text = "¥\(Int(yearlyIncome / 10000))万円"
+                return cell
+            }
+
+            // ✅ 額面年収（手入力）行
+            let cell = tableView.dequeueReusableCell(withIdentifier: "GrossIncomeCell", for: indexPath) as! GrossIncomeCell
+            let grossAmount = IncomeViewController.loadGrossYearlyIncome()
+            cell.configure(amount: grossAmount)
+            cell.onAmountChanged = { [weak self] newAmount in
+                IncomeViewController.saveGrossYearlyIncome(newAmount)
+                self?.tableView.reloadSections(IndexSet(integer: 3), with: .none)
+            }
             return cell
         }
 
@@ -644,13 +725,17 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
         if indexPath.section == 2 {
             if indexPath.row < ageIncomes.count {
                 let ageItem = ageIncomes[indexPath.row]
-                let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+                let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
                 cell.textLabel?.text = "\(ageItem.age)歳〜"
                 cell.textLabel?.textColor = .secondaryLabel
                 cell.textLabel?.font = UIFont.systemFont(ofSize: 15)
-                cell.detailTextLabel?.text = "¥\(Int(ageItem.yearlyAmount / 10000))万円"
+                // ✅ 手取り＋額面の両方を表示
+                let hasGross = ageItem.grossYearlyAmount > 0
+                let netText = "手取 ¥\(Int(ageItem.yearlyAmount / 10000))万円"
+                let grossText = hasGross ? "　額面 ¥\(Int(ageItem.grossYearlyAmount / 10000))万円" : ""
+                cell.detailTextLabel?.text = netText + grossText
                 cell.detailTextLabel?.textColor = .label
-                cell.detailTextLabel?.font = UIFont.boldSystemFont(ofSize: 15)
+                cell.detailTextLabel?.font = UIFont.systemFont(ofSize: 12)
                 cell.accessoryType = .disclosureIndicator
                 return cell
             }
@@ -910,6 +995,97 @@ class IncomeCell: UITableViewCell {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         return formatter.string(from: NSNumber(value: Int(value))) ?? "\(Int(value))"
+    }
+
+    @objc func amountChanged() {
+        let raw = amountField.text?.replacingOccurrences(of: ",", with: "") ?? ""
+        let amount = Double(raw) ?? 0
+        if let formatted = NumberFormatter().string(from: NSNumber(value: Int(amount))) {
+            amountField.text = amount > 0 ? formatted : (raw.isEmpty ? "" : raw)
+        }
+        onAmountChanged?(amount)
+    }
+
+    @objc func doneButtonTapped() { amountField.resignFirstResponder() }
+}
+
+// MARK: - ✅ GrossIncomeCell（額面年収手入力）
+class GrossIncomeCell: UITableViewCell {
+
+    var onAmountChanged: ((Double) -> Void)?
+
+    let titleLabel: UILabel = {
+        let label = UILabel()
+        label.text = "額面年収"
+        label.font = UIFont.systemFont(ofSize: 16)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    let subLabel: UILabel = {
+        let label = UILabel()
+        label.text = "年金計算の基準に使用"
+        label.font = UIFont.systemFont(ofSize: 11)
+        label.textColor = .systemGray
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    let amountField: UITextField = {
+        let tf = UITextField()
+        tf.keyboardType = .decimalPad
+        tf.textAlignment = .right
+        tf.placeholder = "0"
+        tf.font = UIFont.boldSystemFont(ofSize: 18)
+        tf.borderStyle = .roundedRect
+        tf.backgroundColor = .secondarySystemGroupedBackground
+        tf.translatesAutoresizingMaskIntoConstraints = false
+        return tf
+    }()
+
+    let yenLabel: UILabel = {
+        let label = UILabel()
+        label.text = "円/年"
+        label.font = UIFont.systemFont(ofSize: 16)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
+        contentView.addSubview(titleLabel)
+        contentView.addSubview(subLabel)
+        contentView.addSubview(amountField)
+        contentView.addSubview(yenLabel)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            subLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+            yenLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            yenLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            amountField.trailingAnchor.constraint(equalTo: yenLabel.leadingAnchor, constant: -4),
+            amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            amountField.widthAnchor.constraint(equalToConstant: 130),
+        ])
+
+        let toolbar = UIToolbar()
+        toolbar.sizeToFit()
+        let doneButton = UIBarButtonItem(title: "完了", style: .done, target: self, action: #selector(doneButtonTapped))
+        let space = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
+        toolbar.items = [space, doneButton]
+        amountField.inputAccessoryView = toolbar
+        amountField.addTarget(self, action: #selector(amountChanged), for: .editingChanged)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(amount: Double) {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        amountField.text = amount > 0 ? (formatter.string(from: NSNumber(value: Int(amount))) ?? "") : ""
     }
 
     @objc func amountChanged() {
