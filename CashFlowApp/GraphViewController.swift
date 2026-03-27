@@ -1,3 +1,4 @@
+
 import UIKit
 
 class GraphViewController: UIViewController {
@@ -174,7 +175,6 @@ class GraphViewController: UIViewController {
         legendItems.append(("収入",   .systemRed))
         setupLegend(items: legendItems)
 
-        // 全年数がぴったり収まるように逆算
         let spacing: CGFloat = 4
         let leftPadding: CGFloat = 10
         let barWidth: CGFloat = max(1, (availableWidth - leftPadding - spacing * CGFloat(years - 1)) / CGFloat(years))
@@ -184,9 +184,13 @@ class GraphViewController: UIViewController {
 
         let maxBar = barData.map { $0.reduce(0, +) }.max() ?? 1
         let maxLine = lineData.max() ?? 1
-        let maxValue = max(maxBar, maxLine) * 1.1
+        let rawMax = max(maxBar, maxLine)
 
-        yAxisView.maxValue = maxValue
+        // ✅ 500万単位で切り上げ
+        let step: Double = 1_000_000
+        let niceMax = ceil(rawMax / step) * step
+
+        yAxisView.maxValue = niceMax
         yAxisView.graphHeight = graphHeight
         yAxisView.setNeedsDisplay()
 
@@ -199,7 +203,7 @@ class GraphViewController: UIViewController {
         graphView.barWidth = barWidth
         graphView.spacing = spacing
         graphView.leftPadding = leftPadding
-        graphView.maxValue = maxValue
+        graphView.maxValue = niceMax
         graphView.colors = colors
         graphView.setNeedsDisplay()
 
@@ -355,10 +359,13 @@ class YAxisView: UIView {
         let bottomPadding: CGFloat = 30
         let drawHeight = graphHeight - topPadding - bottomPadding
 
-        let ySteps = 4
+        // ✅ 500万単位で目盛り
+        let step: Double = 1_000_000
+        let ySteps = max(1, Int(maxValue / step))
         for i in 0...ySteps {
-            let value = maxValue * Double(i) / Double(ySteps)
-            let y = topPadding + drawHeight - CGFloat(Double(i) / Double(ySteps)) * drawHeight
+            let value = step * Double(i)
+            let ratio = value / maxValue
+            let y = topPadding + drawHeight - CGFloat(ratio) * drawHeight
             let labelText = "¥\(Int(value / 10000))万"
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 9),
@@ -395,9 +402,12 @@ class BarGraphView: UIView {
         let bottomPadding: CGFloat = 30
         let graphHeight = rect.height - topPadding - bottomPadding
 
-        let ySteps = 4
+        // ✅ グリッド線も500万単位に合わせる
+        let step: Double = 1_000_000
+        let ySteps = max(1, Int(maxValue / step))
         for i in 0...ySteps {
-            let y = topPadding + graphHeight - CGFloat(Double(i) / Double(ySteps)) * graphHeight
+            let ratio = Double(i) / Double(ySteps)
+            let y = topPadding + graphHeight - CGFloat(ratio) * graphHeight
             let gridPath = UIBezierPath()
             UIColor.systemGray5.setStroke()
             gridPath.lineWidth = 0.5

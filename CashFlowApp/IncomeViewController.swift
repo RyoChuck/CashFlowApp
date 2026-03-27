@@ -656,6 +656,16 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
         return 32
     }
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if section == 2 {
+            let pensionAge = pensionSettings.pensionStartAge
+            return "❗\(pensionAge)歳以降の年収は特に特に収入がある場合以外は0にしてください（年金収入は自動で加算されます）"
+        }
+        return nil
+    }
+    
+    
+    
     
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {

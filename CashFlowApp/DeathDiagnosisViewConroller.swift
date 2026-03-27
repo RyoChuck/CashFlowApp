@@ -1,3 +1,4 @@
+
 import UIKit
 
 class DeathDiagnosisViewController: UIViewController {
@@ -570,7 +571,10 @@ class InsuranceGraphViewController: UIViewController {
             insuranceData.append(calc(age))
         }
 
-        let maxValue = (insuranceData.max() ?? 1) * 1.1
+        // ✅ 500万単位で切り上げ
+        let step: Double = 5_000_000
+        let rawMax = insuranceData.max() ?? 1
+        let maxValue = ceil(rawMax / step) * step
         let currentRequired = insuranceData.first ?? 0
 
         let formatter = NumberFormatter()
@@ -627,10 +631,12 @@ class InsuranceYAxisView: UIView {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
 
-        let ySteps = 4
+        // ✅ 500万単位で目盛り
+        let step: Double = 5_000_000
+        let ySteps = max(1, Int(maxValue / step))
         for i in 0...ySteps {
+            let value = maxValue * (1.0 - Double(i) / Double(ySteps))
             let ratio = Double(i) / Double(ySteps)
-            let value = maxValue * (1.0 - ratio)
             let y = topPadding + drawHeight * CGFloat(ratio)
             let valStr = formatter.string(from: NSNumber(value: Int(value / 10000))) ?? "\(Int(value / 10000))"
             let labelText = "¥\(valStr)万"
@@ -667,7 +673,9 @@ class InsuranceGraphView: UIView {
         let bottomPadding: CGFloat = 30
         let graphHeight = rect.height - topPadding - bottomPadding
 
-        let ySteps = 4
+        // ✅ グリッド線も500万単位
+        let step: Double = 5_000_000
+        let ySteps = max(1, Int(maxValue / step))
         for i in 0...ySteps {
             let y = topPadding + graphHeight * CGFloat(i) / CGFloat(ySteps)
             let gridPath = UIBezierPath()

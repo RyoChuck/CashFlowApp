@@ -1,3 +1,4 @@
+
 import UIKit
 
 class ForecastViewController: UIViewController {
@@ -201,11 +202,16 @@ class ForecastViewController: UIViewController {
         let maxBalance = balanceData.max() ?? 0
         let minBalance = balanceData.min() ?? 0
 
-        let absMax = max(maxAsset, maxBalance, 1) * 1.1
-        let absMin = min(minAsset, minBalance, 0) * 1.1
+        let rawMax = max(maxAsset, maxBalance, 1)
+        let rawMin = min(minAsset, minBalance, 0)
 
-        yAxisView.maxValue = absMax
-        yAxisView.minValue = absMin
+        // ✅ 500万単位で切り上げ・切り下げ
+        let step: Double = 5_000_000
+        let niceMax = ceil(rawMax / step) * step
+        let niceMin = rawMin < 0 ? floor(rawMin / step) * step : 0
+
+        yAxisView.maxValue = niceMax
+        yAxisView.minValue = niceMin
         yAxisView.graphHeight = graphHeight
         yAxisView.setNeedsDisplay()
 
@@ -218,8 +224,8 @@ class ForecastViewController: UIViewController {
         chartView.barWidth = barWidth
         chartView.spacing = spacing
         chartView.leftPadding = leftPadding
-        chartView.maxValue = absMax
-        chartView.minValue = absMin
+        chartView.maxValue = niceMax
+        chartView.minValue = niceMin
         chartView.setNeedsDisplay()
 
         baseBarWidth = barWidth
@@ -257,10 +263,12 @@ class ForecastYAxisView: UIView {
         let drawHeight = graphHeight - topPadding - bottomPadding
         let totalRange = maxValue - minValue
 
-        let ySteps = 5
-        for i in 0...ySteps {
-            let ratio = Double(i) / Double(ySteps)
-            let value = maxValue - totalRange * ratio
+        // ✅ 500万単位で目盛り
+        let step: Double = 5_000_000
+        let totalSteps = max(1, Int(totalRange / step))
+        for i in 0...totalSteps {
+            let value = maxValue - step * Double(i)
+            let ratio = (maxValue - value) / totalRange
             let y = topPadding + drawHeight * CGFloat(ratio)
 
             let labelText = value >= 0
@@ -307,9 +315,13 @@ class ForecastChartView: UIView {
         let zeroRatio = CGFloat(maxValue / totalRange)
         let zeroY = topPadding + graphHeight * zeroRatio
 
-        let ySteps = 5
-        for i in 0...ySteps {
-            let y = topPadding + graphHeight * CGFloat(i) / CGFloat(ySteps)
+        // ✅ グリッド線も500万単位
+        let step: Double = 5_000_000
+        let totalSteps = max(1, Int(totalRange / step))
+        for i in 0...totalSteps {
+            let value = maxValue - step * Double(i)
+            let ratio = (maxValue - value) / totalRange
+            let y = topPadding + graphHeight * CGFloat(ratio)
             let gridPath = UIBezierPath()
             UIColor.systemGray5.setStroke()
             gridPath.lineWidth = 0.5
@@ -534,4 +546,3 @@ class CashFlowTableViewController: UIViewController {
         }
     }
 }
-
