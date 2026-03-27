@@ -58,5 +58,20 @@ class SplashViewController: UIViewController {
         UIView.transition(with: window, duration: 0.5, options: .transitionCrossDissolve) {
             window.rootViewController = tabBarController
         }
+
+        // ✅ 初回起動時のみプライバシーポップアップを表示
+        let hasShownPrivacyNotice = UserDefaults.standard.bool(forKey: "hasShownPrivacyNotice")
+        if !hasShownPrivacyNotice {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                let alert = UIAlertController(
+                    title: "🔒 データについて",
+                    message: "このアプリに入力された収入・支出などのデータは、すべてこのiPhone内にのみ保存されます。\n\nインターネットへの送信や外部サーバーへの保存は一切行いません。安心してご利用ください。",
+                    preferredStyle: .alert
+                )
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                tabBarController.present(alert, animated: true)
+                UserDefaults.standard.set(true, forKey: "hasShownPrivacyNotice")
+            }
+        }
     }
 }
