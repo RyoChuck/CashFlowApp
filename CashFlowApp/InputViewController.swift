@@ -778,7 +778,9 @@ class ExpenseCell: UITableViewCell {
     @objc func amountChanged() {
         let raw = amountField.text?.replacingOccurrences(of: ",", with: "") ?? ""
         let amount = Double(raw) ?? 0
-        if let formatted = NumberFormatter().string(from: NSNumber(value: Int(amount))) {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        if let formatted = formatter.string(from: NSNumber(value: Int(amount))) {
             amountField.text = amount > 0 ? formatted : (raw.isEmpty ? "" : raw)
         }
         onAmountChanged?(amount)
