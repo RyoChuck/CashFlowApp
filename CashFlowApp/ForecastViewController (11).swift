@@ -44,14 +44,33 @@ class ForecastViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setOrangeTitleView("将来予測")
         view.backgroundColor = .systemBackground
 
-        let menuButton = UIBarButtonItem(
-            image: UIImage(systemName: "line.3.horizontal"),
-            style: .plain, target: self, action: #selector(showMenu)
-        )
-        navigationItem.rightBarButtonItem = menuButton
+        // ✅ タイトルとハンバーガーを一体化
+        let screenWidth = UIScreen.main.bounds.width
+        let titleContainer = UIView(frame: CGRect(x: 0, y: 0, width: screenWidth, height: 40))
+        titleContainer.backgroundColor = .systemOrange
+
+        let titleLabel = UILabel(frame: CGRect(x: -20, y: 0, width: screenWidth, height: 40))
+        
+        
+        titleLabel.text = "資産推移予測"
+        titleLabel.textColor = .white
+        titleLabel.font = UIFont.boldSystemFont(ofSize: 24)
+        titleLabel.textAlignment = .center
+        titleContainer.addSubview(titleLabel)
+        titleContainer.autoresizingMask = [.flexibleWidth]
+
+        let menuBtn = UIButton(type: .system)
+        menuBtn.setImage(UIImage(systemName: "line.3.horizontal"), for: .normal)
+        menuBtn.tintColor = .white
+        menuBtn.autoresizingMask = [.flexibleLeftMargin]
+        menuBtn.frame = CGRect(x: titleContainer.bounds.width - 38, y: 4, width: 32, height: 32)
+        menuBtn.addTarget(self, action: #selector(showMenu), for: .touchUpInside)
+        titleContainer.addSubview(menuBtn)
+
+        navigationItem.titleView = titleContainer
+        navigationItem.rightBarButtonItem = nil
 
         view.addSubview(summaryLabel)
         view.addSubview(yAxisView)
@@ -521,18 +540,30 @@ class CashFlowTableViewController: UIViewController {
             ]
 
             for (colIdx, val) in values.enumerated() {
-                let label = UILabel(frame: CGRect(x: CGFloat(colIdx) * colWidth + 2, y: 0, width: colWidth - 4, height: rowHeight))
-                label.text = val
-                label.font = colIdx == 0 ? UIFont.boldSystemFont(ofSize: 11) : UIFont.systemFont(ofSize: 11)
-                label.textAlignment = colIdx == 0 ? .center : .right
-                label.adjustsFontSizeToFitWidth = true
-                label.minimumScaleFactor = 0.7
-                if colIdx == 5 {
-                    label.textColor = row.balance >= 0 ? .systemBlue : .systemRed
-                } else if colIdx == 6 {
-                    label.textColor = row.totalAsset >= 0 ? .label : .systemRed
+                if colIdx == 0 {
+                    // ✅ 年齢列はタップ可能なボタンに
+                    let btn = UIButton(type: .system)
+                    btn.frame = CGRect(x: 0, y: 0, width: colWidth, height: rowHeight)
+                    btn.setTitle(val, for: .normal)
+                    btn.titleLabel?.font = UIFont.boldSystemFont(ofSize: 11)
+                    btn.setTitleColor(.systemBlue, for: .normal)
+                    btn.tag = row.age
+                    btn.addTarget(self, action: #selector(ageTapped(_:)), for: .touchUpInside)
+                    bg.addSubview(btn)
+                } else {
+                    let label = UILabel(frame: CGRect(x: CGFloat(colIdx) * colWidth + 2, y: 0, width: colWidth - 4, height: rowHeight))
+                    label.text = val
+                    label.font = UIFont.systemFont(ofSize: 11)
+                    label.textAlignment = .right
+                    label.adjustsFontSizeToFitWidth = true
+                    label.minimumScaleFactor = 0.7
+                    if colIdx == 5 {
+                        label.textColor = row.balance >= 0 ? .systemBlue : .systemRed
+                    } else if colIdx == 6 {
+                        label.textColor = row.totalAsset >= 0 ? .label : .systemRed
+                    }
+                    bg.addSubview(label)
                 }
-                bg.addSubview(label)
                 if colIdx < values.count - 1 {
                     let line = UIView(frame: CGRect(x: CGFloat(colIdx + 1) * colWidth - 0.5, y: 4, width: 0.5, height: rowHeight - 8))
                     line.backgroundColor = .systemGray4
@@ -544,5 +575,36 @@ class CashFlowTableViewController: UIViewController {
             bottomLine.backgroundColor = .systemGray5
             bg.addSubview(bottomLine)
         }
+    }
+
+    // MARK: - 家族年齢ポップアップ
+    @objc func ageTapped(_ sender: UIButton) {
+        let age = sender.tag
+        let currentAge = IncomeViewController.loadCurrentAge()
+        let diff = age - currentAge
+        let spouse = IncomeViewController.loadSpouseSettings()
+        let kids = InputViewController.loadChildren()
+
+        var lines: [String] = ["本人：\(age)歳"]
+
+        if spouse.monthlyIncome > 0 || spouse.currentAge > 0 {
+            let spouseAge = spouse.currentAge + diff
+            lines.append("配偶者：\(spouseAge)歳")
+        }
+
+        for kid in kids {
+            let kidAge = kid.currentAge + diff
+            if kidAge >= 0 {
+                lines.append("\(kid.name)：\(kidAge)歳")
+            }
+        }
+
+        let alert = UIAlertController(
+            title: "\(age)歳時の家族年齢",
+            message: lines.joined(separator: "\n"),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
     }
 }

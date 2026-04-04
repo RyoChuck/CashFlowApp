@@ -38,11 +38,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // タブ3：グラフ
         // タブ3：グラフ
         let graphVC = GraphViewController()  // ForecastViewController → GraphViewController
-        graphVC.tabBarItem = UITabBarItem(title: "変化", image: UIImage(systemName: "chart.bar"), tag: 2)
+        graphVC.tabBarItem = UITabBarItem(title: "支出収入変化", image: UIImage(systemName: "chart.bar"), tag: 2)
         
         // タブ4：予測
         let forecastVC = ForecastViewController()
-        forecastVC.tabBarItem = UITabBarItem(title: "予測", image: UIImage(systemName: "chart.line.uptrend.xyaxis"), tag: 3)
+        forecastVC.tabBarItem = UITabBarItem(title: "資産推移予測", image: UIImage(systemName: "chart.line.uptrend.xyaxis"), tag: 3)
         
         let analysisVC = AnalysisViewController()
         analysisVC.tabBarItem = UITabBarItem(title: "分析", image: UIImage(systemName: "chart.pie"), tag: 4)
