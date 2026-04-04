@@ -17,7 +17,7 @@ class AnalysisViewController: UIViewController {
     }
 
     let menuItems: [MenuItem] = [
-        MenuItem(title: "死亡診断（万が一の試算）",
+        MenuItem(title: "万が一(死亡）時診断",
                  subtitle: "遺族への資産・収支をシミュレーション",
                  icon: "heart.text.clipboard",
                  color: .systemRed,

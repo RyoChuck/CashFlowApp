@@ -38,7 +38,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // タブ3：グラフ
         // タブ3：グラフ
         let graphVC = GraphViewController()  // ForecastViewController → GraphViewController
-        graphVC.tabBarItem = UITabBarItem(title: "グラフ", image: UIImage(systemName: "chart.bar"), tag: 2)
+        graphVC.tabBarItem = UITabBarItem(title: "変化", image: UIImage(systemName: "chart.bar"), tag: 2)
         
         // タブ4：予測
         let forecastVC = ForecastViewController()

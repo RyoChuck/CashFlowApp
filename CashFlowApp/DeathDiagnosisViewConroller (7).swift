@@ -201,7 +201,7 @@ class DeathDiagnosisViewController: UIViewController {
 
     // MARK: - UI
     let segmentControl: UISegmentedControl = {
-        let sc = UISegmentedControl(items: ["遺族の支出", "遺族の収入"])
+        let sc = UISegmentedControl(items: ["万が一後の遺族の支出", "万が一後の遺族の収入"])
         sc.selectedSegmentIndex = 0
         sc.translatesAutoresizingMaskIntoConstraints = false
         return sc
@@ -237,7 +237,7 @@ class DeathDiagnosisViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setOrangeTitleView("死亡診断")
+        setOrangeTitleView("万が一時診断")
         view.backgroundColor = .systemGroupedBackground
 
         expenseEvents = InputViewController.loadEvents()
@@ -405,6 +405,12 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
                 cell.onAmountChanged = { [weak self] newAmount in
                     self?.diagnosisExpenses[item.name] = newAmount
                 }
+                cell.onInfoTapped = { [weak self] in
+                    guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
+                    let alert = UIAlertController(title: "ⓘ \(item.name)", message: tip.info, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(alert, animated: true)
+                }
                 return cell
             }
 
@@ -478,6 +484,12 @@ extension DeathDiagnosisViewController: UITableViewDelegate, UITableViewDataSour
                 let cell = tableView.dequeueReusableCell(withIdentifier: "DiagnosisInputCell", for: indexPath) as! DiagnosisInputCell
                 cell.configure(title: cat, unit: "円/月", value: diagnosisIncomes[cat] ?? 0)
                 cell.onValueChanged = { [weak self] val in self?.diagnosisIncomes[cat] = val }
+                cell.onInfoTapped = { [weak self] in
+                    guard let self = self, let tip = TipsData.tip(for: cat) else { return }
+                    let alert = UIAlertController(title: "ⓘ \(cat)", message: tip.info, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(alert, animated: true)
+                }
                 return cell
             }
         }
@@ -742,6 +754,7 @@ class InsuranceGraphView: UIView {
 class DeathExpenseCell: UITableViewCell {
 
     var onAmountChanged: ((Double) -> Void)?
+    var onInfoTapped: (() -> Void)?
 
     let categoryLabel: UILabel = {
         let label = UILabel()
@@ -756,6 +769,15 @@ class DeathExpenseCell: UITableViewCell {
         label.textColor = .systemGray
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
+    }()
+
+    let infoButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("ⓘ", for: .normal)
+        btn.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        btn.setTitleColor(.systemBlue, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
     }()
 
     let amountField: UITextField = {
@@ -782,20 +804,30 @@ class DeathExpenseCell: UITableViewCell {
         selectionStyle = .none
         contentView.addSubview(categoryLabel)
         contentView.addSubview(subLabel)
+        contentView.addSubview(infoButton)
         contentView.addSubview(amountField)
         contentView.addSubview(yenLabel)
 
         NSLayoutConstraint.activate([
             categoryLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             categoryLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+
+            infoButton.leadingAnchor.constraint(equalTo: categoryLabel.trailingAnchor, constant: 4),
+            infoButton.centerYAnchor.constraint(equalTo: categoryLabel.centerYAnchor),
+            infoButton.widthAnchor.constraint(equalToConstant: 22),
+            infoButton.heightAnchor.constraint(equalToConstant: 22),
+
             subLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             subLabel.topAnchor.constraint(equalTo: categoryLabel.bottomAnchor, constant: 2),
+
             yenLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             yenLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.trailingAnchor.constraint(equalTo: yenLabel.leadingAnchor, constant: -4),
             amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.widthAnchor.constraint(equalToConstant: 120),
         ])
+
+        infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
 
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
@@ -808,9 +840,16 @@ class DeathExpenseCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func formatNumber(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter.string(from: NSNumber(value: Int(value))) ?? "\(Int(value))"
+    }
+
     func configure(category: ExpenseCategory, amount: Double) {
         categoryLabel.text = category.name
-        amountField.text = amount > 0 ? "\(Int(amount))" : ""
+        amountField.text = amount > 0 ? formatNumber(amount) : ""
+        infoButton.isHidden = TipsData.tip(for: category.name) == nil
 
         if category.isCustomDivider {
             let years = InputViewController.loadDivider(category: category.name) / 12
@@ -826,8 +865,16 @@ class DeathExpenseCell: UITableViewCell {
         }
     }
 
+    @objc func infoTapped() { onInfoTapped?() }
+
     @objc func amountChanged() {
-        let val = Double(amountField.text?.replacingOccurrences(of: ",", with: "") ?? "") ?? 0
+        let raw = amountField.text?.replacingOccurrences(of: ",", with: "") ?? ""
+        let val = Double(raw) ?? 0
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        if let formatted = formatter.string(from: NSNumber(value: Int(val))) {
+            amountField.text = val > 0 ? formatted : (raw.isEmpty ? "" : raw)
+        }
         onAmountChanged?(val)
     }
 
@@ -838,12 +885,22 @@ class DeathExpenseCell: UITableViewCell {
 class DiagnosisInputCell: UITableViewCell {
 
     var onValueChanged: ((Double) -> Void)?
+    var onInfoTapped: (() -> Void)?
 
     let titleLabel: UILabel = {
         let label = UILabel()
         label.font = UIFont.systemFont(ofSize: 15)
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
+    }()
+
+    let infoButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("ⓘ", for: .normal)
+        btn.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        btn.setTitleColor(.systemBlue, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
     }()
 
     let amountField: UITextField = {
@@ -869,13 +926,19 @@ class DiagnosisInputCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
         contentView.addSubview(titleLabel)
+        contentView.addSubview(infoButton)
         contentView.addSubview(amountField)
         contentView.addSubview(unitLabel)
 
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             titleLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            titleLabel.widthAnchor.constraint(equalToConstant: 160),
+            titleLabel.widthAnchor.constraint(equalToConstant: 120),
+
+            infoButton.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 4),
+            infoButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            infoButton.widthAnchor.constraint(equalToConstant: 22),
+            infoButton.heightAnchor.constraint(equalToConstant: 22),
 
             unitLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
             unitLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
@@ -884,6 +947,8 @@ class DiagnosisInputCell: UITableViewCell {
             amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.widthAnchor.constraint(equalToConstant: 120),
         ])
+
+        infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
 
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
@@ -896,15 +961,30 @@ class DiagnosisInputCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func formatNumber(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter.string(from: NSNumber(value: Int(value))) ?? "\(Int(value))"
+    }
+
     func configure(title: String, unit: String, value: Double) {
         titleLabel.text = title
         unitLabel.text = unit
-        amountField.text = value > 0 ? "\(Int(value))" : ""
+        amountField.text = value > 0 ? formatNumber(value) : ""
         amountField.placeholder = "0"
+        infoButton.isHidden = TipsData.tip(for: title) == nil
     }
 
+    @objc func infoTapped() { onInfoTapped?() }
+
     @objc func valueChanged() {
-        let val = Double(amountField.text ?? "") ?? 0
+        let raw = amountField.text?.replacingOccurrences(of: ",", with: "") ?? ""
+        let val = Double(raw) ?? 0
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        if let formatted = formatter.string(from: NSNumber(value: Int(val))) {
+            amountField.text = val > 0 ? formatted : (raw.isEmpty ? "" : raw)
+        }
         onValueChanged?(val)
     }
 

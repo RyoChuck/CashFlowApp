@@ -55,7 +55,7 @@ class GraphViewController: UIViewController {
         pan.delegate = self
         view.addGestureRecognizer(pan)
 
-        setOrangeTitleView("グラフ")
+        setOrangeTitleView("支出と収入の変化イメージ")
         view.backgroundColor = .systemBackground
 
         view.addSubview(summaryLabel)
