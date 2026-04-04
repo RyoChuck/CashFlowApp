@@ -624,9 +624,25 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(titleLabel)
 
+        // ✅ 相談ボタン
+        let consultButton = UIButton(type: .system)
+        consultButton.setTitle("💬 相談", for: .normal)
+        consultButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 11)
+        consultButton.backgroundColor = .systemOrange
+        consultButton.setTitleColor(.white, for: .normal)
+        consultButton.layer.cornerRadius = 10
+        consultButton.clipsToBounds = true
+        consultButton.contentEdgeInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+        consultButton.tag = section
+        consultButton.addTarget(self, action: #selector(consultTapped(_:)), for: .touchUpInside)
+        consultButton.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(consultButton)
+
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
             titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            consultButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            consultButton.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])
 
         // ✅ セクション1だけ「手取り」バッジを追加
@@ -651,6 +667,62 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
         }
 
         return container
+    }
+
+    @objc func consultTapped(_ sender: UIButton) {
+        let section = sender.tag
+        let titles = ["基本情報", "基本収入", "年齢別年収", "年金設定", "配偶者", "収入イベント"]
+        let sectionTitle = titles[section]
+
+        guard SubscriptionManager.shared.isSubscribed else {
+            showPurchaseAlert()
+            return
+        }
+
+        let context = buildContext(for: section)
+        let chatVC = GuideChatViewController(sectionTitle: sectionTitle, contextSummary: context)
+        let nav = UINavigationController(rootViewController: chatVC)
+        present(nav, animated: true)
+    }
+
+    func buildContext(for section: Int) -> String {
+        switch section {
+        case 1:
+            let salary = IncomeViewController.loadIncome(category: "給与・月収")
+            let bonus = IncomeViewController.loadIncome(category: "ボーナス")
+            let side = IncomeViewController.loadIncome(category: "副業収入")
+            let other = IncomeViewController.loadIncome(category: "その他収入")
+            let gross = IncomeViewController.loadGrossYearlyIncome()
+            return "月収：¥\(Int(salary).formatted())、ボーナス：¥\(Int(bonus).formatted())、副業：¥\(Int(side).formatted())、その他：¥\(Int(other).formatted())、額面年収：¥\(Int(gross).formatted())"
+        case 2:
+            let items = IncomeViewController.loadAgeIncomes()
+            if items.isEmpty { return "年齢別年収：未設定" }
+            return items.map { "\($0.age)歳〜 手取¥\(Int($0.yearlyAmount / 10000))万" }.joined(separator: "\n")
+        case 3:
+            let p = IncomeViewController.loadPensionSettings()
+            let pension = IncomeViewController.estimatedYearlyPension()
+            return "就労開始:\(p.startWorkAge)歳、厚生年金:\(p.employeeYears)年、受給開始:\(p.pensionStartAge)歳、推定年金：¥\(Int(pension.total / 10000))万/年"
+        case 4:
+            let s = IncomeViewController.loadSpouseSettings()
+            return "配偶者年齢:\(s.currentAge)歳、月収：¥\(Int(s.monthlyIncome).formatted())、就労終了:\(s.workEndAge)歳"
+        default:
+            return "収入データを確認中です"
+        }
+    }
+
+    func showPurchaseAlert() {
+        let alert = UIAlertController(
+            title: "ガイドプラン",
+            message: "AIチューターに相談するには\nガイドプランへの登録が必要です",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
+        alert.addAction(UIAlertAction(title: "登録する", style: .default) { _ in
+            Task {
+                try? await SubscriptionManager.shared.purchase()
+            }
+        })
+        present(alert, animated: true)
     }
 
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
@@ -708,6 +780,18 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
                     self.updateTotals()
                     self.tableView.reloadRows(at: [IndexPath(row: categoryCount, section: 1)], with: .none)
                 }
+                cell.onInfoTapped = { [weak self] in
+                    guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
+                    let alert = UIAlertController(title: "ⓘ \(item.name)", message: tip.info, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(alert, animated: true)
+                }
+                cell.onAverageTapped = { [weak self] in
+                    guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
+                    let alert = UIAlertController(title: "≈ \(item.name)の平均", message: "\(tip.average)\n\n出典：\(tip.source)", preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(alert, animated: true)
+                }
                 return cell
             }
 
@@ -727,6 +811,18 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             cell.onAmountChanged = { [weak self] newAmount in
                 IncomeViewController.saveGrossYearlyIncome(newAmount)
                 self?.tableView.reloadSections(IndexSet(integer: 3), with: .none)
+            }
+            cell.onInfoTapped = { [weak self] in
+                guard let self = self, let tip = TipsData.tip(for: "額面年収") else { return }
+                let alert = UIAlertController(title: "ⓘ 額面年収", message: tip.info, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
+            }
+            cell.onAverageTapped = { [weak self] in
+                guard let self = self, let tip = TipsData.tip(for: "額面年収") else { return }
+                let alert = UIAlertController(title: "≈ 額面年収の平均", message: "\(tip.average)\n\n出典：\(tip.source)", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
             }
             return cell
         }
@@ -923,6 +1019,8 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
 class IncomeCell: UITableViewCell {
 
     var onAmountChanged: ((Double) -> Void)?
+    var onInfoTapped: (() -> Void)?
+    var onAverageTapped: (() -> Void)?
 
     let categoryLabel: UILabel = {
         let label = UILabel()
@@ -937,6 +1035,24 @@ class IncomeCell: UITableViewCell {
         label.textColor = .systemGray
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
+    }()
+
+    let infoButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("ⓘ", for: .normal)
+        btn.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        btn.setTitleColor(.systemBlue, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
+    }()
+
+    let avgButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("≈", for: .normal)
+        btn.titleLabel?.font = UIFont.boldSystemFont(ofSize: 13)
+        btn.setTitleColor(.systemGreen, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
     }()
 
     let amountField: UITextField = {
@@ -962,20 +1078,37 @@ class IncomeCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         contentView.addSubview(categoryLabel)
         contentView.addSubview(subLabel)
+        contentView.addSubview(infoButton)
+        contentView.addSubview(avgButton)
         contentView.addSubview(amountField)
         contentView.addSubview(yenLabel)
 
         NSLayoutConstraint.activate([
             categoryLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             categoryLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+
+            infoButton.leadingAnchor.constraint(equalTo: categoryLabel.trailingAnchor, constant: 4),
+            infoButton.centerYAnchor.constraint(equalTo: categoryLabel.centerYAnchor),
+            infoButton.widthAnchor.constraint(equalToConstant: 22),
+            infoButton.heightAnchor.constraint(equalToConstant: 22),
+
+            avgButton.leadingAnchor.constraint(equalTo: infoButton.trailingAnchor, constant: 2),
+            avgButton.centerYAnchor.constraint(equalTo: categoryLabel.centerYAnchor),
+            avgButton.widthAnchor.constraint(equalToConstant: 22),
+            avgButton.heightAnchor.constraint(equalToConstant: 22),
+
             subLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             subLabel.topAnchor.constraint(equalTo: categoryLabel.bottomAnchor, constant: 2),
+
             yenLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             yenLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.trailingAnchor.constraint(equalTo: yenLabel.leadingAnchor, constant: -4),
             amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.widthAnchor.constraint(equalToConstant: 120),
         ])
+
+        infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
+        avgButton.addTarget(self, action: #selector(avgTapped), for: .touchUpInside)
 
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
@@ -999,6 +1132,8 @@ class IncomeCell: UITableViewCell {
             yenLabel.text = "円/月"
             subLabel.text = ""
         }
+        infoButton.isHidden = TipsData.tip(for: category.name) == nil
+        avgButton.isHidden = TipsData.tip(for: category.name) == nil
     }
 
     func formatNumber(_ value: Double) -> String {
@@ -1006,7 +1141,10 @@ class IncomeCell: UITableViewCell {
         formatter.numberStyle = .decimal
         return formatter.string(from: NSNumber(value: Int(value))) ?? "\(Int(value))"
     }
-    
+
+    @objc func infoTapped() { onInfoTapped?() }
+    @objc func avgTapped() { onAverageTapped?() }
+
     @objc func amountChanged() {
         let raw = amountField.text?.replacingOccurrences(of: ",", with: "") ?? ""
         let amount = Double(raw) ?? 0
@@ -1063,25 +1201,63 @@ class GrossIncomeCell: UITableViewCell {
         return label
     }()
 
+    var onInfoTapped: (() -> Void)?
+    var onAverageTapped: (() -> Void)?
+
+    let infoButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("ⓘ", for: .normal)
+        btn.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        btn.setTitleColor(.systemBlue, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
+    }()
+
+    let avgButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("≈", for: .normal)
+        btn.titleLabel?.font = UIFont.boldSystemFont(ofSize: 13)
+        btn.setTitleColor(.systemGreen, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
+    }()
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
         contentView.addSubview(titleLabel)
         contentView.addSubview(subLabel)
+        contentView.addSubview(infoButton)
+        contentView.addSubview(avgButton)
         contentView.addSubview(amountField)
         contentView.addSubview(yenLabel)
 
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+
+            infoButton.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 4),
+            infoButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            infoButton.widthAnchor.constraint(equalToConstant: 22),
+            infoButton.heightAnchor.constraint(equalToConstant: 22),
+
+            avgButton.leadingAnchor.constraint(equalTo: infoButton.trailingAnchor, constant: 2),
+            avgButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            avgButton.widthAnchor.constraint(equalToConstant: 22),
+            avgButton.heightAnchor.constraint(equalToConstant: 22),
+
             subLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+
             yenLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             yenLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.trailingAnchor.constraint(equalTo: yenLabel.leadingAnchor, constant: -4),
             amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.widthAnchor.constraint(equalToConstant: 130),
         ])
+
+        infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
+        avgButton.addTarget(self, action: #selector(avgTapped), for: .touchUpInside)
 
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
@@ -1099,6 +1275,9 @@ class GrossIncomeCell: UITableViewCell {
         formatter.numberStyle = .decimal
         amountField.text = amount > 0 ? (formatter.string(from: NSNumber(value: Int(amount))) ?? "") : ""
     }
+
+    @objc func infoTapped() { onInfoTapped?() }
+    @objc func avgTapped() { onAverageTapped?() }
 
     @objc func amountChanged() {
         let raw = amountField.text?.replacingOccurrences(of: ",", with: "") ?? ""

@@ -478,10 +478,109 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        if section < categoryGroups.count { return categoryGroups[section].title }
-        if section == ageExpenseSection { return "年齢別支出(今後変化する場合）" }
-        if section == educationSection { return "教育費" }
-        return "イベント関連支出"
+        return nil
+    }
+
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        let title: String
+        if section < categoryGroups.count { title = categoryGroups[section].title }
+        else if section == ageExpenseSection { title = "年齢別支出(今後変化する場合）" }
+        else if section == educationSection { title = "教育費" }
+        else { title = "イベント関連支出" }
+
+        let container = UIView()
+        container.backgroundColor = .clear
+
+        let titleLabel = UILabel()
+        titleLabel.text = title
+        titleLabel.font = UIFont.systemFont(ofSize: 13, weight: .regular)
+        titleLabel.textColor = .secondaryLabel
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(titleLabel)
+
+        // ✅ 相談ボタン
+        let consultButton = UIButton(type: .system)
+        consultButton.setTitle("💬 相談", for: .normal)
+        consultButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 11)
+        consultButton.backgroundColor = .systemOrange
+        consultButton.setTitleColor(.white, for: .normal)
+        consultButton.layer.cornerRadius = 10
+        consultButton.clipsToBounds = true
+        consultButton.contentEdgeInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+        consultButton.tag = section
+        consultButton.addTarget(self, action: #selector(consultTapped(_:)), for: .touchUpInside)
+        consultButton.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(consultButton)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
+            titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            consultButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            consultButton.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+
+        return container
+    }
+
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        return 32
+    }
+
+    @objc func consultTapped(_ sender: UIButton) {
+        let section = sender.tag
+        let titles: [String]
+        if section < categoryGroups.count { titles = categoryGroups.map { $0.title } }
+        else { titles = ["生活費", "自動車関連", "住宅関連", "年齢別支出", "教育費", "イベント"] }
+        let sectionTitle = section < titles.count ? titles[section] : "支出"
+
+        guard SubscriptionManager.shared.isSubscribed else {
+            showPurchaseAlert()
+            return
+        }
+
+        let context = buildContext(for: section)
+        let chatVC = GuideChatViewController(sectionTitle: sectionTitle, contextSummary: context)
+        let nav = UINavigationController(rootViewController: chatVC)
+        present(nav, animated: true)
+    }
+
+    func buildContext(for section: Int) -> String {
+        if section < categoryGroups.count {
+            let group = categoryGroups[section]
+            let lines = group.items.map { item in
+                let amount = InputViewController.loadExpense(category: item.name)
+                return "\(item.name)：¥\(Int(amount).formatted())"
+            }
+            return lines.joined(separator: "\n")
+        }
+        if section == ageExpenseSection {
+            let items = InputViewController.loadAgeExpenses()
+            if items.isEmpty { return "年齢別支出：未設定" }
+            return items.map { "\($0.age)歳〜 月¥\(Int($0.monthlyAmount / 10000))万" }.joined(separator: "\n")
+        }
+        if section == educationSection {
+            let kids = InputViewController.loadChildren()
+            if kids.isEmpty { return "子供：未設定" }
+            return kids.map { "\($0.name)（\($0.currentAge)歳）" }.joined(separator: "\n")
+        }
+        let events = InputViewController.loadEvents()
+        if events.isEmpty { return "イベント：未設定" }
+        return events.map { "\($0.name)：¥\(Int($0.amount / 10000))万 / \($0.years)年に1回" }.joined(separator: "\n")
+    }
+
+    func showPurchaseAlert() {
+        let alert = UIAlertController(
+            title: "ガイドプラン",
+            message: "AIチューターに相談するには\nガイドプランへの登録が必要です",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
+        alert.addAction(UIAlertAction(title: "登録する", style: .default) { _ in
+            Task {
+                try? await SubscriptionManager.shared.purchase()
+            }
+        })
+        present(alert, animated: true)
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -510,6 +609,18 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
             cell.onAmountChanged = { [weak self] newAmount in
                 InputViewController.saveExpense(category: item.name, amount: newAmount)
                 self?.updateTotals()
+            }
+            cell.onInfoTapped = { [weak self] in
+                guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
+                let alert = UIAlertController(title: "ⓘ \(item.name)", message: tip.info, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
+            }
+            cell.onAverageTapped = { [weak self] in
+                guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
+                let alert = UIAlertController(title: "≈ \(item.name)の平均", message: "\(tip.average)\n\n出典：\(tip.source)", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
             }
             return cell
         }
@@ -687,6 +798,8 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
 class ExpenseCell: UITableViewCell {
 
     var onAmountChanged: ((Double) -> Void)?
+    var onInfoTapped: (() -> Void)?
+    var onAverageTapped: (() -> Void)?
 
     let categoryLabel: UILabel = {
         let label = UILabel()
@@ -701,6 +814,24 @@ class ExpenseCell: UITableViewCell {
         label.textColor = .systemGray
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
+    }()
+
+    let infoButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("ⓘ", for: .normal)
+        btn.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        btn.setTitleColor(.systemBlue, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
+    }()
+
+    let avgButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("≈", for: .normal)
+        btn.titleLabel?.font = UIFont.boldSystemFont(ofSize: 13)
+        btn.setTitleColor(.systemGreen, for: .normal)
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
     }()
 
     let amountField: UITextField = {
@@ -726,20 +857,37 @@ class ExpenseCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         contentView.addSubview(categoryLabel)
         contentView.addSubview(subLabel)
+        contentView.addSubview(infoButton)
+        contentView.addSubview(avgButton)
         contentView.addSubview(amountField)
         contentView.addSubview(yenLabel)
 
         NSLayoutConstraint.activate([
             categoryLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             categoryLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+
+            infoButton.leadingAnchor.constraint(equalTo: categoryLabel.trailingAnchor, constant: 4),
+            infoButton.centerYAnchor.constraint(equalTo: categoryLabel.centerYAnchor),
+            infoButton.widthAnchor.constraint(equalToConstant: 22),
+            infoButton.heightAnchor.constraint(equalToConstant: 22),
+
+            avgButton.leadingAnchor.constraint(equalTo: infoButton.trailingAnchor, constant: 2),
+            avgButton.centerYAnchor.constraint(equalTo: categoryLabel.centerYAnchor),
+            avgButton.widthAnchor.constraint(equalToConstant: 22),
+            avgButton.heightAnchor.constraint(equalToConstant: 22),
+
             subLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             subLabel.topAnchor.constraint(equalTo: categoryLabel.bottomAnchor, constant: 2),
+
             yenLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             yenLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.trailingAnchor.constraint(equalTo: yenLabel.leadingAnchor, constant: -4),
             amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.widthAnchor.constraint(equalToConstant: 120),
         ])
+
+        infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
+        avgButton.addTarget(self, action: #selector(avgTapped), for: .touchUpInside)
 
         let toolbar = UIToolbar()
         toolbar.sizeToFit()
@@ -767,6 +915,8 @@ class ExpenseCell: UITableViewCell {
             default: yenLabel.text = "円"; subLabel.text = ""
             }
         }
+        infoButton.isHidden = TipsData.tip(for: category.name) == nil
+        avgButton.isHidden = TipsData.tip(for: category.name) == nil
     }
 
     func formatNumber(_ value: Double) -> String {
@@ -774,6 +924,9 @@ class ExpenseCell: UITableViewCell {
         formatter.numberStyle = .decimal
         return formatter.string(from: NSNumber(value: Int(value))) ?? "\(Int(value))"
     }
+
+    @objc func infoTapped() { onInfoTapped?() }
+    @objc func avgTapped() { onAverageTapped?() }
 
     @objc func amountChanged() {
         let raw = amountField.text?.replacingOccurrences(of: ",", with: "") ?? ""
