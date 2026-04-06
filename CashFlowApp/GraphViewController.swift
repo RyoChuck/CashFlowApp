@@ -47,6 +47,10 @@ class GraphViewController: UIViewController {
     var currentScale: CGFloat = 1.0
     var baseBarWidth: CGFloat = 16
 
+    // ✅ クロスヘア
+    let crosshairLine = UIView()
+    let infoPopup = UILabel()
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -84,6 +88,8 @@ class GraphViewController: UIViewController {
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
         ])
+
+        setupCrosshair()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -208,6 +214,77 @@ class GraphViewController: UIViewController {
         graphView.setNeedsDisplay()
 
         baseBarWidth = barWidth
+
+        scrollView.bringSubviewToFront(crosshairLine)
+        scrollView.bringSubviewToFront(infoPopup)
+    }
+
+    // MARK: - クロスヘアセットアップ
+    func setupCrosshair() {
+        crosshairLine.backgroundColor = UIColor.label.withAlphaComponent(0.5)
+        crosshairLine.alpha = 0
+        scrollView.addSubview(crosshairLine)
+
+        infoPopup.backgroundColor = UIColor.label.withAlphaComponent(0.85)
+        infoPopup.textColor = .systemBackground
+        infoPopup.font = UIFont.boldSystemFont(ofSize: 12)
+        infoPopup.layer.cornerRadius = 8
+        infoPopup.clipsToBounds = true
+        infoPopup.textAlignment = .center
+        infoPopup.numberOfLines = 0
+        infoPopup.alpha = 0
+        scrollView.addSubview(infoPopup)
+
+        let lp = UILongPressGestureRecognizer(target: self, action: #selector(handleCrosshair(_:)))
+        lp.minimumPressDuration = 0.2
+        graphView.addGestureRecognizer(lp)
+    }
+
+    @objc func handleCrosshair(_ gesture: UILongPressGestureRecognizer) {
+        let touchX = gesture.location(in: graphView).x
+        let lp = graphView.leftPadding
+        let bw = graphView.barWidth
+        let sp = graphView.spacing
+        let count = graphView.barData.count
+        guard count > 0 else { return }
+
+        let index = max(0, min(count - 1, Int((touchX - lp) / (bw + sp))))
+
+        switch gesture.state {
+        case .began, .changed:
+            scrollView.isScrollEnabled = false
+            let totalExpense = graphView.barData[index].reduce(0, +)
+            let income = index < graphView.lineData.count ? graphView.lineData[index] : 0
+            let label = graphView.labels[index]
+
+            let fmt = NumberFormatter()
+            fmt.numberStyle = .decimal
+            let expStr = fmt.string(from: NSNumber(value: Int(totalExpense / 10000))) ?? "\(Int(totalExpense / 10000))"
+            let incStr = fmt.string(from: NSNumber(value: Int(income / 10000))) ?? "\(Int(income / 10000))"
+            let text = "\(label)\n収入 ¥\(incStr)万\n支出 ¥\(expStr)万"
+
+            let x = lp + CGFloat(index) * (bw + sp) + bw / 2
+            let gh = graphView.frame.height
+
+            crosshairLine.frame = CGRect(x: x - 0.5, y: 0, width: 1, height: gh)
+            crosshairLine.alpha = 1
+
+            infoPopup.text = text
+            let pw: CGFloat = 110
+            let ph: CGFloat = 58
+            var popX = x + 14
+            if popX + pw > graphView.frame.width { popX = x - pw - 14 }
+            infoPopup.frame = CGRect(x: popX, y: gh * 0.1, width: pw, height: ph)
+            infoPopup.alpha = 1
+
+        case .ended, .cancelled, .failed:
+            scrollView.isScrollEnabled = true
+            UIView.animate(withDuration: 0.25) {
+                self.crosshairLine.alpha = 0
+                self.infoPopup.alpha = 0
+            }
+        default: break
+        }
     }
 
     func livingYearly() -> Double {

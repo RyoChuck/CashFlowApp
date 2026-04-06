@@ -342,6 +342,36 @@ class IncomeViewController: UIViewController {
         totalLabel.text = "月平均収入合計：¥\(Int(income).formatted())"
     }
 
+    // MARK: - ⓘアクセサリーヘルパー
+    func makeInfoAccessory(tipKey: String, for cell: UITableViewCell) -> UIView {
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 52, height: 44))
+
+        if !tipKey.isEmpty, let tip = TipsData.tip(for: tipKey) {
+            let infoBtn = UIButton(type: .system)
+            infoBtn.setTitle("ⓘ", for: .normal)
+            infoBtn.titleLabel?.font = UIFont.systemFont(ofSize: 14)
+            infoBtn.setTitleColor(.systemBlue, for: .normal)
+            infoBtn.frame = CGRect(x: 0, y: 0, width: 28, height: 44)
+            let handler = InfoTapHandler(action: { [weak self] in
+                guard let self = self else { return }
+                let alert = UIAlertController(title: "ⓘ \(tipKey)", message: tip.info, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
+            })
+            infoBtn.addTarget(handler, action: #selector(InfoTapHandler.tapped), for: .touchUpInside)
+            objc_setAssociatedObject(infoBtn, &InfoTapHandler.key, handler, .OBJC_ASSOCIATION_RETAIN)
+            container.addSubview(infoBtn)
+        }
+
+        let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
+        chevron.tintColor = .systemGray3
+        chevron.frame = CGRect(x: 30, y: 14, width: 14, height: 16)
+        chevron.contentMode = .scaleAspectFit
+        container.addSubview(chevron)
+
+        return container
+    }
+
     // MARK: - アラート共通
     func showAgeAlert() {
         let alert = UIAlertController(title: "現在の年齢", message: nil, preferredStyle: .alert)
@@ -777,12 +807,12 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
         // セクション4：年金設定（本人）
         if indexPath.section == 4 {
             let pension = IncomeViewController.estimatedYearlyPension()
-            let rows: [(String, String, String)] = [
-                ("就労開始年齢", "\(pensionSettings.startWorkAge)歳", "startWorkAge"),
-                ("厚生年金加入予定年数", "\(pensionSettings.employeeYears)年", "employeeYears"),
-                ("国民年金のみ加入年数", "\(pensionSettings.nationalOnlyYears)年", "nationalOnlyYears"),
-                ("受給開始年齢", "\(pensionSettings.pensionStartAge)歳", "pensionStartAge"),
-                ("推定年金額（年額）", "", ""),
+            let rows: [(String, String, String, String)] = [
+                ("就労開始年齢", "\(pensionSettings.startWorkAge)歳", "startWorkAge", "就労開始年齢"),
+                ("厚生年金加入予定年数", "\(pensionSettings.employeeYears)年", "employeeYears", "厚生年金加入予定年数"),
+                ("国民年金のみ加入年数", "\(pensionSettings.nationalOnlyYears)年", "nationalOnlyYears", "国民年金のみ加入年数"),
+                ("受給開始年齢", "\(pensionSettings.pensionStartAge)歳", "pensionStartAge", "受給開始年齢"),
+                ("推定年金額（年額）", "", "", ""),
             ]
             let rowData = rows[indexPath.row]
             if indexPath.row == 4 {
@@ -806,23 +836,23 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             cell.textLabel?.font = UIFont.systemFont(ofSize: 15)
             cell.detailTextLabel?.text = rowData.1
             cell.detailTextLabel?.font = UIFont.boldSystemFont(ofSize: 15)
-            cell.accessoryType = .disclosureIndicator
+            cell.accessoryView = makeInfoAccessory(tipKey: rowData.3, for: cell)
             return cell
         }
 
         // セクション5：配偶者
         if indexPath.section == 5 {
             let spousePension = IncomeViewController.estimatedSpousePension()
-            let spouseRows: [(String, String, String)] = [
-                ("配偶者の現在年齢",         "\(spouseSettings.currentAge)歳",       "currentAge"),
-                ("給与・月収",               "¥\(Int(spouseSettings.monthlyIncome).formatted())円/月", "monthlyIncome"),
-                ("ボーナス（1回あたり）",     "¥\(Int(spouseSettings.bonusAmount).formatted())円",     "bonusAmount"),
-                ("ボーナス回数",             "年\(spouseSettings.bonusTimes)回",     "bonusTimes"),
-                ("就労終了予定年齢",          "\(spouseSettings.workEndAge)歳",       "workEndAge"),
-                ("厚生年金加入予定年数",      "\(spouseSettings.employeeYears)年",    "employeeYears"),
-                ("国民年金のみ加入年数",      "\(spouseSettings.nationalOnlyYears)年","nationalOnlyYears"),
-                ("年金受給開始年齢",          "\(spouseSettings.pensionStartAge)歳",  "pensionStartAge"),
-                ("推定年金額（年額）",        "",                                     ""),
+            let spouseRows: [(String, String, String, String)] = [
+                ("配偶者の現在年齢",     "\(spouseSettings.currentAge)歳",                            "currentAge",       "配偶者の現在年齢"),
+                ("給与・月収",           "¥\(Int(spouseSettings.monthlyIncome).formatted())円/月",   "monthlyIncome",    "配偶者の給与・月収"),
+                ("ボーナス（1回あたり）", "¥\(Int(spouseSettings.bonusAmount).formatted())円",        "bonusAmount",      "配偶者のボーナス"),
+                ("ボーナス回数",         "年\(spouseSettings.bonusTimes)回",                         "bonusTimes",       ""),
+                ("就労終了予定年齢",      "\(spouseSettings.workEndAge)歳",                           "workEndAge",       "就労終了予定年齢"),
+                ("厚生年金加入予定年数",  "\(spouseSettings.employeeYears)年",                        "employeeYears",    "配偶者の厚生年金加入予定年数"),
+                ("国民年金のみ加入年数",  "\(spouseSettings.nationalOnlyYears)年",                    "nationalOnlyYears","配偶者の国民年金のみ加入年数"),
+                ("年金受給開始年齢",      "\(spouseSettings.pensionStartAge)歳",                      "pensionStartAge",  "配偶者の年金受給開始年齢"),
+                ("推定年金額（年額）",    "",                                                         "",                 ""),
             ]
             let rowData = spouseRows[indexPath.row]
             if indexPath.row == 8 {
@@ -846,7 +876,7 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             cell.textLabel?.font = UIFont.systemFont(ofSize: 15)
             cell.detailTextLabel?.text = rowData.1
             cell.detailTextLabel?.font = UIFont.boldSystemFont(ofSize: 15)
-            cell.accessoryType = .disclosureIndicator
+            cell.accessoryView = makeInfoAccessory(tipKey: rowData.3, for: cell)
             return cell
         }
 
@@ -1346,4 +1376,12 @@ class IncomeEventCell: UITableViewCell {
             amountLabel.text = "年¥\(amountStr)"
         }
     }
+}
+
+// MARK: - InfoTapHandler
+class InfoTapHandler: NSObject {
+    static var key = "InfoTapHandlerKey"
+    let action: () -> Void
+    init(action: @escaping () -> Void) { self.action = action }
+    @objc func tapped() { action() }
 }

@@ -609,14 +609,20 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
             let stageDef = Child.defaultCosts[stageIndex]
             let setting = educationSettings.first(where: { $0.childId == kid.id && $0.stage == stageDef.stage })
             let isPrivate = setting?.isPrivate ?? false
-            let amount = isPrivate ? stageDef.privateCost : stageDef.publicCost
             let cell = tableView.dequeueReusableCell(withIdentifier: "EducationChildCell", for: indexPath) as! EducationChildCell
             cell.configure(
                 stage: stageDef.stage,
                 ageRange: "\(stageDef.ageRange.lowerBound)〜\(stageDef.ageRange.upperBound)歳",
                 isPrivate: isPrivate,
-                amount: amount
+                publicCost: stageDef.publicCost,
+                privateCost: stageDef.privateCost
             )
+            cell.onPublicTapped = { [weak self] in
+                self?.updateEducationSetting(childId: kid.id, stage: stageDef.stage, isPrivate: false)
+            }
+            cell.onPrivateTapped = { [weak self] in
+                self?.updateEducationSetting(childId: kid.id, stage: stageDef.stage, isPrivate: true)
+            }
             return cell
         }
 
@@ -636,7 +642,13 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
         return cell
     }
 
-    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { return 60 }
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        if indexPath.section == educationSection {
+            let rowsPerChild = Child.defaultCosts.count + 1
+            if indexPath.row % rowsPerChild != 0 { return 68 } // 教育費ステージ行
+        }
+        return 60
+    }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
@@ -679,9 +691,7 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
             let rowInChild = indexPath.row % rowsPerChild
             let kid = kids[kidIndex]
             if rowInChild == 0 { showAddChildAlert(editing: kid); return }
-            let stageDef = Child.defaultCosts[rowInChild - 1]
-            showEducationSettingAlert(kid: kid, stage: stageDef)
-            return
+            return // ステージ行はボタンで操作するためタップ不要
         }
 
         if indexPath.row == events.count {
@@ -878,6 +888,9 @@ class ExpenseCell: UITableViewCell {
 // MARK: - EducationChildCell
 class EducationChildCell: UITableViewCell {
 
+    var onPublicTapped: (() -> Void)?
+    var onPrivateTapped: (() -> Void)?
+
     let stageLabel: UILabel = {
         let label = UILabel()
         label.font = UIFont.systemFont(ofSize: 15)
@@ -893,54 +906,101 @@ class EducationChildCell: UITableViewCell {
         return label
     }()
 
-    let typeLabel: UILabel = {
-        let label = UILabel()
-        label.font = UIFont.boldSystemFont(ofSize: 13)
-        label.textAlignment = .right
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }()
-
     let amountLabel: UILabel = {
         let label = UILabel()
-        label.font = UIFont.boldSystemFont(ofSize: 15)
+        label.font = UIFont.boldSystemFont(ofSize: 14)
         label.textColor = .systemPurple
         label.textAlignment = .right
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }()
 
+    let publicButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("公立", for: .normal)
+        btn.titleLabel?.font = UIFont.boldSystemFont(ofSize: 12)
+        btn.layer.cornerRadius = 6
+        btn.layer.borderWidth = 1.5
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
+    }()
+
+    let privateButton: UIButton = {
+        let btn = UIButton(type: .system)
+        btn.setTitle("私立", for: .normal)
+        btn.titleLabel?.font = UIFont.boldSystemFont(ofSize: 12)
+        btn.layer.cornerRadius = 6
+        btn.layer.borderWidth = 1.5
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        return btn
+    }()
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
         contentView.addSubview(stageLabel)
         contentView.addSubview(ageLabel)
-        contentView.addSubview(typeLabel)
+        contentView.addSubview(publicButton)
+        contentView.addSubview(privateButton)
         contentView.addSubview(amountLabel)
 
         NSLayoutConstraint.activate([
             stageLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32),
             stageLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+
             ageLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32),
             ageLabel.topAnchor.constraint(equalTo: stageLabel.bottomAnchor, constant: 2),
-            amountLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+
+            amountLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
             amountLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            amountLabel.widthAnchor.constraint(equalToConstant: 100),
-            typeLabel.trailingAnchor.constraint(equalTo: amountLabel.leadingAnchor, constant: -8),
-            typeLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            typeLabel.widthAnchor.constraint(equalToConstant: 50),
+            amountLabel.widthAnchor.constraint(equalToConstant: 90),
+
+            privateButton.trailingAnchor.constraint(equalTo: amountLabel.leadingAnchor, constant: -8),
+            privateButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: 14),
+            privateButton.widthAnchor.constraint(equalToConstant: 44),
+            privateButton.heightAnchor.constraint(equalToConstant: 24),
+
+            publicButton.trailingAnchor.constraint(equalTo: amountLabel.leadingAnchor, constant: -8),
+            publicButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: -14),
+            publicButton.widthAnchor.constraint(equalToConstant: 44),
+            publicButton.heightAnchor.constraint(equalToConstant: 24),
         ])
-        accessoryType = .disclosureIndicator
+
+        publicButton.addTarget(self, action: #selector(publicTapped), for: .touchUpInside)
+        privateButton.addTarget(self, action: #selector(privateTapped), for: .touchUpInside)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(stage: String, ageRange: String, isPrivate: Bool, amount: Double) {
+    func configure(stage: String, ageRange: String, isPrivate: Bool, publicCost: Double, privateCost: Double) {
         stageLabel.text = stage
         ageLabel.text = ageRange
-        typeLabel.text = isPrivate ? "私立" : "公立"
-        typeLabel.textColor = isPrivate ? .systemRed : .systemBlue
-        amountLabel.text = "¥\(Int(amount / 10000))万/年"
+        amountLabel.text = "¥\(Int((isPrivate ? privateCost : publicCost) / 10000))万/年"
+        amountLabel.textColor = isPrivate ? .systemGreen : .systemBlue  // ← この行を追加・変更
+
+        if isPrivate {
+            // 私立選択中
+            privateButton.backgroundColor = .systemGreen
+            privateButton.setTitleColor(.white, for: .normal)
+            privateButton.layer.borderColor = UIColor.systemGreen.cgColor
+
+            publicButton.backgroundColor = .clear
+            publicButton.setTitleColor(.systemBlue, for: .normal)
+            publicButton.layer.borderColor = UIColor.systemBlue.cgColor
+        } else {
+            // 公立選択中
+            publicButton.backgroundColor = .systemBlue
+            publicButton.setTitleColor(.white, for: .normal)
+            publicButton.layer.borderColor = UIColor.systemBlue.cgColor
+
+            privateButton.backgroundColor = .clear
+            privateButton.setTitleColor(.systemGreen, for: .normal)
+            privateButton.layer.borderColor = UIColor.systemGreen.cgColor
+        }
     }
+
+    @objc func publicTapped() { onPublicTapped?() }
+    @objc func privateTapped() { onPrivateTapped?() }
 }
 
 // MARK: - EventCell

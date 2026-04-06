@@ -34,6 +34,10 @@ class ForecastViewController: UIViewController {
     let yAxisWidth: CGFloat = 55
     var baseBarWidth: CGFloat = 16
 
+    // ✅ クロスヘア
+    let crosshairLine = UIView()
+    let infoPopup = UILabel()
+
     static func saveCurrentAsset(_ amount: Double) {
         UserDefaults.standard.set(amount, forKey: "current_asset")
     }
@@ -97,6 +101,8 @@ class ForecastViewController: UIViewController {
         pan.maximumNumberOfTouches = 1
         pan.delegate = self
         view.addGestureRecognizer(pan)
+
+        setupCrosshair()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -248,6 +254,76 @@ class ForecastViewController: UIViewController {
         chartView.setNeedsDisplay()
 
         baseBarWidth = barWidth
+
+        // クロスヘア再配置
+        scrollView.bringSubviewToFront(crosshairLine)
+        scrollView.bringSubviewToFront(infoPopup)
+    }
+
+    // MARK: - クロスヘアセットアップ
+    func setupCrosshair() {
+        crosshairLine.backgroundColor = UIColor.label.withAlphaComponent(0.5)
+        crosshairLine.alpha = 0
+        scrollView.addSubview(crosshairLine)
+
+        infoPopup.backgroundColor = UIColor.label.withAlphaComponent(0.85)
+        infoPopup.textColor = .systemBackground
+        infoPopup.font = UIFont.boldSystemFont(ofSize: 12)
+        infoPopup.layer.cornerRadius = 8
+        infoPopup.clipsToBounds = true
+        infoPopup.textAlignment = .center
+        infoPopup.numberOfLines = 0
+        infoPopup.alpha = 0
+        scrollView.addSubview(infoPopup)
+
+        let lp = UILongPressGestureRecognizer(target: self, action: #selector(handleCrosshair(_:)))
+        lp.minimumPressDuration = 0.2
+        chartView.addGestureRecognizer(lp)
+    }
+
+    @objc func handleCrosshair(_ gesture: UILongPressGestureRecognizer) {
+        let touchX = gesture.location(in: chartView).x
+        let lp = chartView.leftPadding
+        let bw = chartView.barWidth
+        let sp = chartView.spacing
+        let count = chartView.assetData.count
+        guard count > 0 else { return }
+
+        let index = max(0, min(count - 1, Int((touchX - lp) / (bw + sp))))
+        let asset = chartView.assetData[index]
+        let label = chartView.labels[index]
+
+        switch gesture.state {
+        case .began, .changed:
+            scrollView.isScrollEnabled = false
+            let fmt = NumberFormatter()
+            fmt.numberStyle = .decimal
+            let assetStr = fmt.string(from: NSNumber(value: Int(asset / 10000))) ?? "\(Int(asset / 10000))"
+            let sign = asset >= 0 ? "" : "-"
+            let text = "\(label)\n累計資産\n\(sign)¥\(assetStr)万"
+
+            let x = lp + CGFloat(index) * (bw + sp) + bw / 2
+            let gh = chartView.frame.height
+
+            crosshairLine.frame = CGRect(x: x - 0.5, y: 0, width: 1, height: gh)
+            crosshairLine.alpha = 1
+
+            infoPopup.text = text
+            let pw: CGFloat = 110
+            let ph: CGFloat = 58
+            var popX = x + 14
+            if popX + pw > chartView.frame.width { popX = x - pw - 14 }
+            infoPopup.frame = CGRect(x: popX, y: gh * 0.1, width: pw, height: ph)
+            infoPopup.alpha = 1
+
+        case .ended, .cancelled, .failed:
+            scrollView.isScrollEnabled = true
+            UIView.animate(withDuration: 0.25) {
+                self.crosshairLine.alpha = 0
+                self.infoPopup.alpha = 0
+            }
+        default: break
+        }
     }
 }
 
