@@ -301,6 +301,8 @@ class InputViewController: UIViewController {
 
     // MARK: - 年齢別支出アラート
     func showAgeExpenseAlert(editing item: AgeExpense? = nil) {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
         let alert = UIAlertController(title: "年齢別支出", message: "年齢と月額支出を入力してください", preferredStyle: .alert)
         alert.addTextField { tf in
             tf.placeholder = "年齢（例：65）"
@@ -308,15 +310,16 @@ class InputViewController: UIViewController {
             tf.text = item != nil ? "\(item!.age)" : ""
         }
         alert.addTextField { tf in
-            tf.placeholder = "月額支出（例：250000）"
+            tf.placeholder = "月額支出（例：250,000）"
             tf.keyboardType = .decimalPad
-            tf.text = item != nil ? "\(Int(item!.monthlyAmount))" : ""
+            tf.text = item != nil ? (fmt.string(from: NSNumber(value: Int(item!.monthlyAmount))) ?? "\(Int(item!.monthlyAmount))") : ""
         }
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
         alert.addAction(UIAlertAction(title: item != nil ? "更新" : "追加", style: .default) { [weak self] _ in
             guard let self = self,
                   let ageText = alert.textFields?[0].text, let age = Int(ageText),
-                  let amountText = alert.textFields?[1].text, let amount = Double(amountText) else { return }
+                  let amountText = alert.textFields?[1].text,
+                  let amount = Double(amountText.replacingOccurrences(of: ",", with: "")) else { return }
             var updated = InputViewController.loadAgeExpenses()
             let newItem = AgeExpense(id: item?.id ?? UUID().uuidString, age: age, monthlyAmount: amount)
             if let item = item, let idx = updated.firstIndex(where: { $0.id == item.id }) {
@@ -334,6 +337,8 @@ class InputViewController: UIViewController {
 
     // MARK: - イベント追加
     func showAddEventAlert(editing event: EventItem? = nil) {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
         let isEdit = event != nil
         let alert = UIAlertController(
             title: isEdit ? "イベントを編集" : "イベントを追加",
@@ -342,8 +347,8 @@ class InputViewController: UIViewController {
         )
         alert.addTextField { tf in tf.placeholder = "名前（例：自動車購入）"; tf.text = event?.name ?? "" }
         alert.addTextField { tf in
-            tf.placeholder = "金額（例：3000000）"; tf.keyboardType = .decimalPad
-            tf.text = event != nil ? "\(Int(event!.amount))" : ""
+            tf.placeholder = "金額（例：3,000,000）"; tf.keyboardType = .decimalPad
+            tf.text = event != nil ? (fmt.string(from: NSNumber(value: Int(event!.amount))) ?? "\(Int(event!.amount))") : ""
         }
         alert.addTextField { tf in
             tf.placeholder = "開始年齢（例：35）"; tf.keyboardType = .numberPad
@@ -357,7 +362,8 @@ class InputViewController: UIViewController {
         alert.addAction(UIAlertAction(title: isEdit ? "更新" : "追加", style: .default) { [weak self] _ in
             guard let self = self,
                   let name = alert.textFields?[0].text, !name.isEmpty,
-                  let amountText = alert.textFields?[1].text, let amount = Double(amountText),
+                  let amountText = alert.textFields?[1].text,
+                  let amount = Double(amountText.replacingOccurrences(of: ",", with: "")),
                   let startAgeText = alert.textFields?[2].text,
                   let yearsText = alert.textFields?[3].text, let years = Int(yearsText), years > 0 else { return }
             let startAge = Int(startAgeText) ?? 0
@@ -498,25 +504,9 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(titleLabel)
 
-        // ✅ 相談ボタン
-        let consultButton = UIButton(type: .system)
-        consultButton.setTitle("💬 相談", for: .normal)
-        consultButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 11)
-        consultButton.backgroundColor = .systemOrange
-        consultButton.setTitleColor(.white, for: .normal)
-        consultButton.layer.cornerRadius = 10
-        consultButton.clipsToBounds = true
-        consultButton.contentEdgeInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
-        consultButton.tag = section
-        consultButton.addTarget(self, action: #selector(consultTapped(_:)), for: .touchUpInside)
-        consultButton.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(consultButton)
-
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
             titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            consultButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            consultButton.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])
 
         return container
@@ -524,63 +514,6 @@ extension InputViewController: UITableViewDelegate, UITableViewDataSource {
 
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
         return 32
-    }
-
-    @objc func consultTapped(_ sender: UIButton) {
-        let section = sender.tag
-        let titles: [String]
-        if section < categoryGroups.count { titles = categoryGroups.map { $0.title } }
-        else { titles = ["生活費", "自動車関連", "住宅関連", "年齢別支出", "教育費", "イベント"] }
-        let sectionTitle = section < titles.count ? titles[section] : "支出"
-
-        guard SubscriptionManager.shared.isSubscribed else {
-            showPurchaseAlert()
-            return
-        }
-
-        let context = buildContext(for: section)
-        let chatVC = GuideChatViewController(sectionTitle: sectionTitle, contextSummary: context)
-        let nav = UINavigationController(rootViewController: chatVC)
-        present(nav, animated: true)
-    }
-
-    func buildContext(for section: Int) -> String {
-        if section < categoryGroups.count {
-            let group = categoryGroups[section]
-            let lines = group.items.map { item in
-                let amount = InputViewController.loadExpense(category: item.name)
-                return "\(item.name)：¥\(Int(amount).formatted())"
-            }
-            return lines.joined(separator: "\n")
-        }
-        if section == ageExpenseSection {
-            let items = InputViewController.loadAgeExpenses()
-            if items.isEmpty { return "年齢別支出：未設定" }
-            return items.map { "\($0.age)歳〜 月¥\(Int($0.monthlyAmount / 10000))万" }.joined(separator: "\n")
-        }
-        if section == educationSection {
-            let kids = InputViewController.loadChildren()
-            if kids.isEmpty { return "子供：未設定" }
-            return kids.map { "\($0.name)（\($0.currentAge)歳）" }.joined(separator: "\n")
-        }
-        let events = InputViewController.loadEvents()
-        if events.isEmpty { return "イベント：未設定" }
-        return events.map { "\($0.name)：¥\(Int($0.amount / 10000))万 / \($0.years)年に1回" }.joined(separator: "\n")
-    }
-
-    func showPurchaseAlert() {
-        let alert = UIAlertController(
-            title: "ガイドプラン",
-            message: "AIチューターに相談するには\nガイドプランへの登録が必要です",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
-        alert.addAction(UIAlertAction(title: "登録する", style: .default) { _ in
-            Task {
-                try? await SubscriptionManager.shared.purchase()
-            }
-        })
-        present(alert, animated: true)
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {

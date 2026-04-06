@@ -378,6 +378,8 @@ class IncomeViewController: UIViewController {
 
     // ✅ 年齢別年収アラート：手取り＋額面の両方を入力
     func showAgeIncomeAlert(editing item: AgeIncome? = nil) {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
         let alert = UIAlertController(title: "年齢別年収", message: "年齢・手取り年収・額面年収を入力してください", preferredStyle: .alert)
         alert.addTextField { tf in
             tf.placeholder = "年齢（例：40）"
@@ -385,21 +387,22 @@ class IncomeViewController: UIViewController {
             tf.text = item != nil ? "\(item!.age)" : ""
         }
         alert.addTextField { tf in
-            tf.placeholder = "手取り年収（例：5000000）"
+            tf.placeholder = "手取り年収（例：5,000,000）"
             tf.keyboardType = .decimalPad
-            tf.text = item != nil ? "\(Int(item!.yearlyAmount))" : ""
+            tf.text = item != nil ? (fmt.string(from: NSNumber(value: Int(item!.yearlyAmount))) ?? "\(Int(item!.yearlyAmount))") : ""
         }
         alert.addTextField { tf in
-            tf.placeholder = "額面年収（例：6000000）※年金計算に使用"
+            tf.placeholder = "額面年収（例：6,000,000）"
             tf.keyboardType = .decimalPad
-            tf.text = item != nil && item!.grossYearlyAmount > 0 ? "\(Int(item!.grossYearlyAmount))" : ""
+            tf.text = item != nil && item!.grossYearlyAmount > 0 ? (fmt.string(from: NSNumber(value: Int(item!.grossYearlyAmount))) ?? "\(Int(item!.grossYearlyAmount))") : ""
         }
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
         alert.addAction(UIAlertAction(title: item != nil ? "更新" : "追加", style: .default) { [weak self] _ in
             guard let self = self,
                   let ageText = alert.textFields?[0].text, let age = Int(ageText),
-                  let amountText = alert.textFields?[1].text, let amount = Double(amountText) else { return }
-            let grossAmount = Double(alert.textFields?[2].text ?? "") ?? 0
+                  let amountText = alert.textFields?[1].text,
+                  let amount = Double(amountText.replacingOccurrences(of: ",", with: "")) else { return }
+            let grossAmount = Double((alert.textFields?[2].text ?? "").replacingOccurrences(of: ",", with: "")) ?? 0
             var updated = IncomeViewController.loadAgeIncomes()
             let newItem = AgeIncome(
                 id: item?.id ?? UUID().uuidString,
@@ -526,16 +529,22 @@ class IncomeViewController: UIViewController {
     }
 
     func showLumpSumAlert(editing event: IncomeEvent? = nil) {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
         let alert = UIAlertController(title: "一時金", message: "名前・年齢・金額を入力", preferredStyle: .alert)
         alert.addTextField { tf in tf.placeholder = "名前（例：退職金）"; tf.text = event?.name ?? "" }
         alert.addTextField { tf in tf.placeholder = "受取年齢（例：60）"; tf.keyboardType = .numberPad; tf.text = event != nil ? "\(event!.age)" : "" }
-        alert.addTextField { tf in tf.placeholder = "金額（例：5000000）"; tf.keyboardType = .decimalPad; tf.text = event != nil ? "\(Int(event!.amount))" : "" }
+        alert.addTextField { tf in
+            tf.placeholder = "金額（例：5,000,000）"; tf.keyboardType = .decimalPad
+            tf.text = event != nil ? (fmt.string(from: NSNumber(value: Int(event!.amount))) ?? "\(Int(event!.amount))") : ""
+        }
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
         alert.addAction(UIAlertAction(title: event != nil ? "更新" : "追加", style: .default) { [weak self] _ in
             guard let self = self,
                   let name = alert.textFields?[0].text, !name.isEmpty,
                   let ageText = alert.textFields?[1].text, let age = Int(ageText),
-                  let amountText = alert.textFields?[2].text, let amount = Double(amountText) else { return }
+                  let amountText = alert.textFields?[2].text,
+                  let amount = Double(amountText.replacingOccurrences(of: ",", with: "")) else { return }
             var updated = IncomeViewController.loadIncomeEvents()
             let newEvent = IncomeEvent(id: event?.id ?? UUID().uuidString, name: name, type: .lumpSum, age: age, endAge: 0, amount: amount)
             if let event = event, let idx = updated.firstIndex(where: { $0.id == event.id }) { updated[idx] = newEvent } else { updated.append(newEvent) }
@@ -547,18 +556,24 @@ class IncomeViewController: UIViewController {
     }
 
     func showRecurringAlert(editing event: IncomeEvent? = nil) {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
         let alert = UIAlertController(title: "定期収入", message: "名前・開始年齢・終了年齢・年額を入力", preferredStyle: .alert)
         alert.addTextField { tf in tf.placeholder = "名前（例：年金）"; tf.text = event?.name ?? "" }
         alert.addTextField { tf in tf.placeholder = "開始年齢（例：65）"; tf.keyboardType = .numberPad; tf.text = event != nil ? "\(event!.age)" : "" }
         alert.addTextField { tf in tf.placeholder = "終了年齢（例：85）"; tf.keyboardType = .numberPad; tf.text = event != nil && event!.endAge > 0 ? "\(event!.endAge)" : "" }
-        alert.addTextField { tf in tf.placeholder = "年額（例：1800000）"; tf.keyboardType = .decimalPad; tf.text = event != nil ? "\(Int(event!.amount))" : "" }
+        alert.addTextField { tf in
+            tf.placeholder = "年額（例：1,800,000）"; tf.keyboardType = .decimalPad
+            tf.text = event != nil ? (fmt.string(from: NSNumber(value: Int(event!.amount))) ?? "\(Int(event!.amount))") : ""
+        }
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
         alert.addAction(UIAlertAction(title: event != nil ? "更新" : "追加", style: .default) { [weak self] _ in
             guard let self = self,
                   let name = alert.textFields?[0].text, !name.isEmpty,
                   let startText = alert.textFields?[1].text, let startAge = Int(startText),
                   let endText = alert.textFields?[2].text, let endAge = Int(endText),
-                  let amountText = alert.textFields?[3].text, let amount = Double(amountText) else { return }
+                  let amountText = alert.textFields?[3].text,
+                  let amount = Double(amountText.replacingOccurrences(of: ",", with: "")) else { return }
             var updated = IncomeViewController.loadIncomeEvents()
             let newEvent = IncomeEvent(id: event?.id ?? UUID().uuidString, name: name, type: .recurring, age: startAge, endAge: endAge, amount: amount)
             if let event = event, let idx = updated.firstIndex(where: { $0.id == event.id }) { updated[idx] = newEvent } else { updated.append(newEvent) }
@@ -603,7 +618,7 @@ class IncomeViewController: UIViewController {
 
 // MARK: - TableView
 extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
-    func numberOfSections(in tableView: UITableView) -> Int { return 6 }
+    func numberOfSections(in tableView: UITableView) -> Int { return 7 }
 
     
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -611,7 +626,7 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        let titles = ["基本情報", "基本収入（月平均）", "年齢別年収(上記の年収に上書きされます）", "年金設定（本人）", "配偶者", "収入イベント"]
+        let titles = ["基本情報", "基本収入（月平均）", "年収サマリー", "年齢別年収(上記の年収に上書きされます）", "年金設定（本人）", "配偶者", "収入イベント"]
         guard section < titles.count else { return nil }
 
         let container = UIView()
@@ -624,129 +639,34 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(titleLabel)
 
-        // ✅ 相談ボタン
-        let consultButton = UIButton(type: .system)
-        consultButton.setTitle("💬 相談", for: .normal)
-        consultButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 11)
-        consultButton.backgroundColor = .systemOrange
-        consultButton.setTitleColor(.white, for: .normal)
-        consultButton.layer.cornerRadius = 10
-        consultButton.clipsToBounds = true
-        consultButton.contentEdgeInsets = UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
-        consultButton.tag = section
-        consultButton.addTarget(self, action: #selector(consultTapped(_:)), for: .touchUpInside)
-        consultButton.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(consultButton)
-
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
             titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            consultButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            consultButton.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])
 
-        // ✅ セクション1だけ「手取り」バッジを追加
-        if section == 1 {
-            let badge = UILabel()
-            badge.text = "手取り"
-            badge.font = UIFont.boldSystemFont(ofSize: 11)
-            badge.textColor = .white
-            badge.backgroundColor = .systemBlue
-            badge.layer.cornerRadius = 4
-            badge.clipsToBounds = true
-            badge.textAlignment = .center
-            badge.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview(badge)
-
-            NSLayoutConstraint.activate([
-                badge.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 6),
-                badge.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-                badge.widthAnchor.constraint(equalToConstant: 44),
-                badge.heightAnchor.constraint(equalToConstant: 18),
-            ])
-        }
-
         return container
-    }
-
-    @objc func consultTapped(_ sender: UIButton) {
-        let section = sender.tag
-        let titles = ["基本情報", "基本収入", "年齢別年収", "年金設定", "配偶者", "収入イベント"]
-        let sectionTitle = titles[section]
-
-        guard SubscriptionManager.shared.isSubscribed else {
-            showPurchaseAlert()
-            return
-        }
-
-        let context = buildContext(for: section)
-        let chatVC = GuideChatViewController(sectionTitle: sectionTitle, contextSummary: context)
-        let nav = UINavigationController(rootViewController: chatVC)
-        present(nav, animated: true)
-    }
-
-    func buildContext(for section: Int) -> String {
-        switch section {
-        case 1:
-            let salary = IncomeViewController.loadIncome(category: "給与・月収")
-            let bonus = IncomeViewController.loadIncome(category: "ボーナス")
-            let side = IncomeViewController.loadIncome(category: "副業収入")
-            let other = IncomeViewController.loadIncome(category: "その他収入")
-            let gross = IncomeViewController.loadGrossYearlyIncome()
-            return "月収：¥\(Int(salary).formatted())、ボーナス：¥\(Int(bonus).formatted())、副業：¥\(Int(side).formatted())、その他：¥\(Int(other).formatted())、額面年収：¥\(Int(gross).formatted())"
-        case 2:
-            let items = IncomeViewController.loadAgeIncomes()
-            if items.isEmpty { return "年齢別年収：未設定" }
-            return items.map { "\($0.age)歳〜 手取¥\(Int($0.yearlyAmount / 10000))万" }.joined(separator: "\n")
-        case 3:
-            let p = IncomeViewController.loadPensionSettings()
-            let pension = IncomeViewController.estimatedYearlyPension()
-            return "就労開始:\(p.startWorkAge)歳、厚生年金:\(p.employeeYears)年、受給開始:\(p.pensionStartAge)歳、推定年金：¥\(Int(pension.total / 10000))万/年"
-        case 4:
-            let s = IncomeViewController.loadSpouseSettings()
-            return "配偶者年齢:\(s.currentAge)歳、月収：¥\(Int(s.monthlyIncome).formatted())、就労終了:\(s.workEndAge)歳"
-        default:
-            return "収入データを確認中です"
-        }
-    }
-
-    func showPurchaseAlert() {
-        let alert = UIAlertController(
-            title: "ガイドプラン",
-            message: "AIチューターに相談するには\nガイドプランへの登録が必要です",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
-        alert.addAction(UIAlertAction(title: "登録する", style: .default) { _ in
-            Task {
-                try? await SubscriptionManager.shared.purchase()
-            }
-        })
-        present(alert, animated: true)
     }
 
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
         return 32
     }
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if section == 2 {
+        if section == 3 {
             let pensionAge = pensionSettings.pensionStartAge
             return "❗\(pensionAge)歳以降の年収は特に特に収入がある場合以外は0にしてください（年金収入は自動で加算されます）"
         }
         return nil
     }
     
-    
-    
-    
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
         case 0: return 1
-        case 1: return section1RowCount
-        case 2: return ageIncomes.count + 1
-        case 3: return 5
-        case 4: return 9
-        case 5: return incomeEvents.count + 1
+        case 1: return incomeCategories.count   // 手取り4項目のみ
+        case 2: return 2                         // 現在年収 + 額面年収
+        case 3: return ageIncomes.count + 1
+        case 4: return 5
+        case 5: return 9
+        case 6: return incomeEvents.count + 1
         default: return 0
         }
     }
@@ -764,71 +684,67 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             return cell
         }
 
-        // セクション1：基本収入
+        // セクション1：基本収入（手取り4項目）
         if indexPath.section == 1 {
-            let categoryCount = incomeCategories.count
-
-            // 収入カテゴリ行（0〜3）
-            if indexPath.row < categoryCount {
-                let cell = tableView.dequeueReusableCell(withIdentifier: "IncomeCell", for: indexPath) as! IncomeCell
-                let item = incomeCategories[indexPath.row]
-                let amount = IncomeViewController.loadIncome(category: item.name)
-                cell.configure(category: item, amount: amount)
-                cell.onAmountChanged = { [weak self] newAmount in
-                    guard let self = self else { return }
-                    IncomeViewController.saveIncome(category: item.name, amount: newAmount)
-                    self.updateTotals()
-                    self.tableView.reloadRows(at: [IndexPath(row: categoryCount, section: 1)], with: .none)
-                }
-                cell.onInfoTapped = { [weak self] in
-                    guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
-                    let alert = UIAlertController(title: "ⓘ \(item.name)", message: tip.info, preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "OK", style: .default))
-                    self.present(alert, animated: true)
-                }
-                cell.onAverageTapped = { [weak self] in
-                    guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
-                    let alert = UIAlertController(title: "≈ \(item.name)の平均", message: "\(tip.average)\n\n出典：\(tip.source)", preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "OK", style: .default))
-                    self.present(alert, animated: true)
-                }
-                return cell
-            }
-
-            // 手取り年収（自動計算）行
-            if indexPath.row == categoryCount {
-                let cell = tableView.dequeueReusableCell(withIdentifier: "CurrentIncomeCell", for: indexPath) as! CurrentIncomeCell
-                let yearlyIncome = IncomeViewController.totalMonthlyIncome() * 12
-                cell.leftLabel.text = "現在年収（自動計算）"
-                cell.rightLabel.text = "¥\(Int(yearlyIncome / 10000))万円"
-                return cell
-            }
-
-            // ✅ 額面年収（手入力）行
-            let cell = tableView.dequeueReusableCell(withIdentifier: "GrossIncomeCell", for: indexPath) as! GrossIncomeCell
-            let grossAmount = IncomeViewController.loadGrossYearlyIncome()
-            cell.configure(amount: grossAmount)
+            let cell = tableView.dequeueReusableCell(withIdentifier: "IncomeCell", for: indexPath) as! IncomeCell
+            let item = incomeCategories[indexPath.row]
+            let amount = IncomeViewController.loadIncome(category: item.name)
+            cell.configure(category: item, amount: amount)
             cell.onAmountChanged = { [weak self] newAmount in
-                IncomeViewController.saveGrossYearlyIncome(newAmount)
-                self?.tableView.reloadSections(IndexSet(integer: 3), with: .none)
+                guard let self = self else { return }
+                IncomeViewController.saveIncome(category: item.name, amount: newAmount)
+                self.updateTotals()
+                self.tableView.reloadRows(at: [IndexPath(row: 0, section: 2)], with: .none)
             }
             cell.onInfoTapped = { [weak self] in
-                guard let self = self, let tip = TipsData.tip(for: "額面年収") else { return }
-                let alert = UIAlertController(title: "ⓘ 額面年収", message: tip.info, preferredStyle: .alert)
+                guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
+                let alert = UIAlertController(title: "ⓘ \(item.name)", message: tip.info, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default))
                 self.present(alert, animated: true)
             }
             cell.onAverageTapped = { [weak self] in
-                guard let self = self, let tip = TipsData.tip(for: "額面年収") else { return }
-                let alert = UIAlertController(title: "≈ 額面年収の平均", message: "\(tip.average)\n\n出典：\(tip.source)", preferredStyle: .alert)
+                guard let self = self, let tip = TipsData.tip(for: item.name) else { return }
+                let alert = UIAlertController(title: "≈ \(item.name)の平均", message: "\(tip.average)\n\n出典：\(tip.source)", preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default))
                 self.present(alert, animated: true)
             }
             return cell
         }
 
-        // セクション2：年齢別年収
+        // セクション2：年収サマリー（現在年収 + 額面年収）
         if indexPath.section == 2 {
+            if indexPath.row == 0 {
+                let cell = tableView.dequeueReusableCell(withIdentifier: "CurrentIncomeCell", for: indexPath) as! CurrentIncomeCell
+                let yearlyIncome = IncomeViewController.totalMonthlyIncome() * 12
+                cell.leftLabel.text = "現在年収（自動計算）"
+                cell.rightLabel.text = "¥\(Int(yearlyIncome / 10000))万円"
+                return cell
+            } else {
+                let cell = tableView.dequeueReusableCell(withIdentifier: "GrossIncomeCell", for: indexPath) as! GrossIncomeCell
+                let grossAmount = IncomeViewController.loadGrossYearlyIncome()
+                cell.configure(amount: grossAmount)
+                cell.onAmountChanged = { [weak self] newAmount in
+                    IncomeViewController.saveGrossYearlyIncome(newAmount)
+                    self?.tableView.reloadSections(IndexSet(integer: 4), with: .none)
+                }
+                cell.onInfoTapped = { [weak self] in
+                    guard let self = self, let tip = TipsData.tip(for: "額面年収") else { return }
+                    let alert = UIAlertController(title: "ⓘ 額面年収", message: tip.info, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(alert, animated: true)
+                }
+                cell.onAverageTapped = { [weak self] in
+                    guard let self = self, let tip = TipsData.tip(for: "額面年収") else { return }
+                    let alert = UIAlertController(title: "≈ 額面年収の平均", message: "\(tip.average)\n\n出典：\(tip.source)", preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(alert, animated: true)
+                }
+                return cell
+            }
+        }
+
+        // セクション3：年齢別年収
+        if indexPath.section == 3 {
             if indexPath.row < ageIncomes.count {
                 let ageItem = ageIncomes[indexPath.row]
                 let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
@@ -858,8 +774,8 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             return cell
         }
 
-        // セクション3：年金設定（本人）
-        if indexPath.section == 3 {
+        // セクション4：年金設定（本人）
+        if indexPath.section == 4 {
             let pension = IncomeViewController.estimatedYearlyPension()
             let rows: [(String, String, String)] = [
                 ("就労開始年齢", "\(pensionSettings.startWorkAge)歳", "startWorkAge"),
@@ -894,8 +810,8 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             return cell
         }
 
-        // セクション4：配偶者
-        if indexPath.section == 4 {
+        // セクション5：配偶者
+        if indexPath.section == 5 {
             let spousePension = IncomeViewController.estimatedSpousePension()
             let spouseRows: [(String, String, String)] = [
                 ("配偶者の現在年齢",         "\(spouseSettings.currentAge)歳",       "currentAge"),
@@ -934,7 +850,7 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             return cell
         }
 
-        // セクション5：収入イベント
+        // セクション6：収入イベント
         if indexPath.row == incomeEvents.count {
             let cell = tableView.dequeueReusableCell(withIdentifier: "AddCell", for: indexPath)
             var config = cell.defaultContentConfiguration()
@@ -950,9 +866,9 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        if indexPath.section == 3 && indexPath.row == 4 { return 56 }
-        if indexPath.section == 4 && indexPath.row == 8 { return 56 }
-        if indexPath.section == 2 && indexPath.row == ageIncomes.count { return 72 }
+        if indexPath.section == 4 && indexPath.row == 4 { return 56 }
+        if indexPath.section == 5 && indexPath.row == 8 { return 56 }
+        if indexPath.section == 3 && indexPath.row == ageIncomes.count { return 72 }
         return 60
     }
 
@@ -970,12 +886,14 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             return
         }
 
-        if indexPath.section == 2 {
+        if indexPath.section == 2 { return } // 年収サマリーはタップ不要
+
+        if indexPath.section == 3 {
             indexPath.row < ageIncomes.count ? showAgeIncomeAlert(editing: ageIncomes[indexPath.row]) : showAgeIncomeAlert()
             return
         }
 
-        if indexPath.section == 3 {
+        if indexPath.section == 4 {
             let fields = ["startWorkAge", "employeeYears", "nationalOnlyYears", "pensionStartAge", ""]
             let field = fields[indexPath.row]
             guard !field.isEmpty else { return }
@@ -983,7 +901,7 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             return
         }
 
-        if indexPath.section == 4 {
+        if indexPath.section == 5 {
             let fields = ["currentAge", "monthlyIncome", "bonusAmount", "bonusTimes", "workEndAge", "employeeYears", "nationalOnlyYears", "pensionStartAge", ""]
             let field = fields[indexPath.row]
             guard !field.isEmpty else { return }
@@ -991,27 +909,27 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
             return
         }
 
-        if indexPath.section == 5 {
+        if indexPath.section == 6 {
             indexPath.row == incomeEvents.count ? showAddIncomeEventAlert() : showAddIncomeEventAlert(editing: incomeEvents[indexPath.row])
         }
     }
 
     func tableView(_ tableView: UITableView, commit editingStyle: UITableViewCell.EditingStyle, forRowAt indexPath: IndexPath) {
-        if indexPath.section == 2 && editingStyle == .delete && indexPath.row < ageIncomes.count {
+        if indexPath.section == 3 && editingStyle == .delete && indexPath.row < ageIncomes.count {
             ageIncomes.remove(at: indexPath.row)
             IncomeViewController.saveAgeIncomes(ageIncomes)
             tableView.deleteRows(at: [indexPath], with: .automatic)
             return
         }
-        guard indexPath.section == 5, editingStyle == .delete, indexPath.row < incomeEvents.count else { return }
+        guard indexPath.section == 6, editingStyle == .delete, indexPath.row < incomeEvents.count else { return }
         incomeEvents.remove(at: indexPath.row)
         IncomeViewController.saveIncomeEvents(incomeEvents)
         tableView.deleteRows(at: [indexPath], with: .automatic)
     }
 
     func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
-        if indexPath.section == 2 { return indexPath.row < ageIncomes.count }
-        return indexPath.section == 5 && indexPath.row < incomeEvents.count
+        if indexPath.section == 3 { return indexPath.row < ageIncomes.count }
+        return indexPath.section == 6 && indexPath.row < incomeEvents.count
     }
 }
 
@@ -1055,6 +973,20 @@ class IncomeCell: UITableViewCell {
         return btn
     }()
 
+    // ✅ 手取バッジ
+    let tedoriBadge: UILabel = {
+        let label = UILabel()
+        label.text = "手取"
+        label.font = UIFont.boldSystemFont(ofSize: 10)
+        label.textColor = .white
+        label.backgroundColor = .systemBlue
+        label.layer.cornerRadius = 4
+        label.clipsToBounds = true
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
     let amountField: UITextField = {
         let tf = UITextField()
         tf.keyboardType = .decimalPad
@@ -1080,6 +1012,7 @@ class IncomeCell: UITableViewCell {
         contentView.addSubview(subLabel)
         contentView.addSubview(infoButton)
         contentView.addSubview(avgButton)
+        contentView.addSubview(tedoriBadge)
         contentView.addSubview(amountField)
         contentView.addSubview(yenLabel)
 
@@ -1105,6 +1038,11 @@ class IncomeCell: UITableViewCell {
             amountField.trailingAnchor.constraint(equalTo: yenLabel.leadingAnchor, constant: -4),
             amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.widthAnchor.constraint(equalToConstant: 120),
+
+            tedoriBadge.trailingAnchor.constraint(equalTo: amountField.leadingAnchor, constant: -6),
+            tedoriBadge.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            tedoriBadge.widthAnchor.constraint(equalToConstant: 36),
+            tedoriBadge.heightAnchor.constraint(equalToConstant: 18),
         ])
 
         infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
@@ -1181,6 +1119,20 @@ class GrossIncomeCell: UITableViewCell {
         return label
     }()
 
+    // ✅ 額面バッジ
+    let gakumenBadge: UILabel = {
+        let label = UILabel()
+        label.text = "額面"
+        label.font = UIFont.boldSystemFont(ofSize: 10)
+        label.textColor = .white
+        label.backgroundColor = .systemGreen
+        label.layer.cornerRadius = 4
+        label.clipsToBounds = true
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
     let amountField: UITextField = {
         let tf = UITextField()
         tf.keyboardType = .decimalPad
@@ -1229,6 +1181,7 @@ class GrossIncomeCell: UITableViewCell {
         contentView.addSubview(subLabel)
         contentView.addSubview(infoButton)
         contentView.addSubview(avgButton)
+        contentView.addSubview(gakumenBadge)
         contentView.addSubview(amountField)
         contentView.addSubview(yenLabel)
 
@@ -1254,6 +1207,11 @@ class GrossIncomeCell: UITableViewCell {
             amountField.trailingAnchor.constraint(equalTo: yenLabel.leadingAnchor, constant: -4),
             amountField.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             amountField.widthAnchor.constraint(equalToConstant: 130),
+
+            gakumenBadge.trailingAnchor.constraint(equalTo: amountField.leadingAnchor, constant: -6),
+            gakumenBadge.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            gakumenBadge.widthAnchor.constraint(equalToConstant: 36),
+            gakumenBadge.heightAnchor.constraint(equalToConstant: 18),
         ])
 
         infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
