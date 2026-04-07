@@ -656,7 +656,7 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        let titles = ["基本情報", "基本収入（月平均）", "年収サマリー", "年齢別年収(上記の年収に上書きされます）", "年金設定（本人）", "配偶者", "収入イベント"]
+        let titles = ["基本情報", "基本収入（月平均）", "年収サマリー", "年齢別年収(基本年収に入力した値に対して該当期間については上書き）", "年金設定（本人）", "配偶者", "収入イベント"]
         guard section < titles.count else { return nil }
 
         let container = UIView()
@@ -683,7 +683,7 @@ extension IncomeViewController: UITableViewDelegate, UITableViewDataSource {
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 3 {
             let pensionAge = pensionSettings.pensionStartAge
-            return "❗\(pensionAge)歳以降の年収は特に特に収入がある場合以外は0にしてください（年金収入は自動で加算されます）"
+            return "❗\(pensionAge)歳以降の年収は特に収入がある場合以外は0にしてください（年金収入は現役時収入を元に自動で加算されます）"
         }
         return nil
     }

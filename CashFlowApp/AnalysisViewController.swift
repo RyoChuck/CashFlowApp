@@ -26,7 +26,7 @@ class AnalysisViewController: UIViewController {
                  subtitle: "資産運用の効果を試算",
                  icon: "chart.line.uptrend.xyaxis.circle",
                  color: .systemGreen,
-                 isPremium: false),
+                 isPremium: true),
         MenuItem(title: "保険診断",
                  subtitle: "必要な保険額を診断",
                  icon: "shield.lefthalf.filled",
@@ -85,7 +85,7 @@ extension AnalysisViewController: UITableViewDelegate, UITableViewDataSource {
         tableView.deselectRow(at: indexPath, animated: true)
         let item = menuItems[indexPath.row]
 
-        if item.isPremium && indexPath.row != 1 {
+        if item.isPremium {
             let alert = UIAlertController(
                 title: "🔒 プレミアム機能",
                 message: "この機能は近日公開予定です！",
@@ -99,12 +99,6 @@ extension AnalysisViewController: UITableViewDelegate, UITableViewDataSource {
         // 死亡診断
         if indexPath.row == 0 {
             let vc = DeathDiagnosisViewController()
-            navigationController?.pushViewController(vc, animated: true)
-        }
-
-        // 投資シミュレーション
-        if indexPath.row == 1 {
-            let vc = InvestmentSimulationViewController()
             navigationController?.pushViewController(vc, animated: true)
         }
     }
