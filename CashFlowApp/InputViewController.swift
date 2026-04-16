@@ -485,49 +485,39 @@ class InputViewController: UIViewController {
 
     // MARK: - Spring Background
     private func applySpringBackground() {
-        let size  = UIScreen.main.bounds.size
+        let size = UIScreen.main.bounds.size
         let renderer = UIGraphicsImageRenderer(size: size)
         let img = renderer.image { ctx in
             let cg = ctx.cgContext
-            // ベース：クリーム
-            UIColor(red: 1.00, green: 0.96, blue: 0.90, alpha: 1).setFill()
+            // ベース：グレー濃度を半分に（より白に近いクリーム）
+            UIColor(red: 1.00, green: 0.98, blue: 0.95, alpha: 1).setFill()
             cg.fill(CGRect(origin: .zero, size: size))
 
-            // 湧水スポット：楕円の放射グラデーション
-            let spots: [(cx: CGFloat, cy: CGFloat, rw: CGFloat, rh: CGFloat)] = [
-                (0.10, 0.08, 0.45, 0.18),
-                (0.82, 0.15, 0.42, 0.17),
-                (0.38, 0.30, 0.50, 0.20),
-                (0.05, 0.48, 0.40, 0.16),
-                (0.92, 0.44, 0.42, 0.17),
-                (0.55, 0.58, 0.48, 0.19),
-                (0.18, 0.70, 0.44, 0.17),
-                (0.85, 0.76, 0.42, 0.16),
-                (0.42, 0.86, 0.46, 0.18),
-                (0.08, 0.94, 0.38, 0.15),
-            ]
             let orange = UIColor(red: 0.88, green: 0.38, blue: 0.00, alpha: 1)
+            let colors = [orange.withAlphaComponent(0.72).cgColor,
+                          orange.withAlphaComponent(0.28).cgColor,
+                          UIColor.clear.cgColor] as CFArray
+            let locs: [CGFloat] = [0, 0.50, 1.0]
+            guard let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: colors, locations: locs) else { return }
+
+            // rw・rh を1.5倍に拡大
+            let spots: [(cx: CGFloat, cy: CGFloat, rw: CGFloat, rh: CGFloat)] = [
+                (0.10, 0.08, 0.63, 0.27), (0.82, 0.15, 0.60, 0.26),
+                (0.38, 0.30, 0.72, 0.30), (0.05, 0.48, 0.57, 0.24),
+                (0.92, 0.44, 0.60, 0.26), (0.55, 0.58, 0.69, 0.29),
+                (0.18, 0.70, 0.63, 0.26), (0.85, 0.76, 0.60, 0.24),
+                (0.42, 0.86, 0.66, 0.27), (0.08, 0.94, 0.54, 0.23),
+            ]
             for s in spots {
-                let cx = s.cx * size.width
-                let cy = s.cy * size.height
-                let rw = s.rw * size.width
-                let rh = s.rh * size.height
-                let colors = [
-                    orange.withAlphaComponent(0.75).cgColor,
-                    orange.withAlphaComponent(0.30).cgColor,
-                    UIColor.clear.cgColor,
-                ] as CFArray
-                let locs: [CGFloat] = [0, 0.45, 1.0]
-                guard let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                            colors: colors, locations: locs) else { continue }
+                let cx = s.cx * size.width; let cy = s.cy * size.height
+                let rw = s.rw * size.width; let rh = s.rh * size.height
                 cg.saveGState()
-                let ellipse = CGRect(x: cx - rw, y: cy - rh, width: rw * 2, height: rh * 2)
-                cg.addEllipse(in: ellipse)
-                cg.clip()
+                cg.translateBy(x: cx, y: cy)
+                cg.scaleBy(x: 1.0, y: rh / rw)
                 cg.drawRadialGradient(grad,
-                    startCenter: CGPoint(x: cx, y: cy), startRadius: 0,
-                    endCenter:   CGPoint(x: cx, y: cy), endRadius: max(rw, rh),
-                    options: [])
+                    startCenter: .zero, startRadius: 0,
+                    endCenter:   .zero, endRadius: rw, options: [])
                 cg.restoreGState()
             }
         }
