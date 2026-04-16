@@ -212,8 +212,9 @@ class GraphViewController: UIViewController {
         graphView.maxValue = niceMax
         graphView.colors = colors
         graphView.setNeedsDisplay()
-
-        baseBarWidth = barWidth
+        DispatchQueue.main.async {
+            self.graphView.animateBarsAndLine()
+        }
 
         scrollView.bringSubviewToFront(crosshairLine)
         scrollView.bringSubviewToFront(infoPopup)
@@ -332,6 +333,7 @@ class GraphViewController: UIViewController {
                 scrollView.contentOffset = .zero
             }
             graphView.setNeedsDisplay()
+            graphView.animateBarsAndLine(animated: false)
         }
     }
 
@@ -469,9 +471,10 @@ class BarGraphView: UIView {
     var maxValue: Double = 1
     var colors: [UIColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPink]
 
+    private var animLayers: [CALayer] = []
+
     override func draw(_ rect: CGRect) {
         guard !barData.isEmpty else { return }
-
         UIColor.systemBackground.setFill()
         UIBezierPath(rect: rect).fill()
 
@@ -479,7 +482,6 @@ class BarGraphView: UIView {
         let bottomPadding: CGFloat = 30
         let graphHeight = rect.height - topPadding - bottomPadding
 
-        // ✅ グリッド線も500万単位に合わせる
         let step: Double = 1_000_000
         let ySteps = max(1, Int(maxValue / step))
         for i in 0...ySteps {
@@ -493,48 +495,140 @@ class BarGraphView: UIView {
             gridPath.stroke()
         }
 
+        for (i, _) in barData.enumerated() {
+            guard i % 5 == 0, i < labels.count else { continue }
+            let label = labels[i]
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 9),
+                .foregroundColor: UIColor.label
+            ]
+            let labelSize = (label as NSString).size(withAttributes: attrs)
+            let centerX = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            (label as NSString).draw(
+                at: CGPoint(x: centerX - labelSize.width / 2, y: topPadding + graphHeight + 4),
+                withAttributes: attrs)
+        }
+    }
+
+    func animateBarsAndLine(animated: Bool = true) {
+        animLayers.forEach { $0.removeFromSuperlayer() }
+        animLayers.removeAll()
+        guard !barData.isEmpty else { return }
+
+        let topPadding: CGFloat = 20
+        let bottomPadding: CGFloat = 30
+        let graphHeight = bounds.height - topPadding - bottomPadding
+        let baseY  = topPadding + graphHeight
+        let now    = CACurrentMediaTime()
+        let segDur = 0.015  // 1セグメントの伸び時間（速めでテンポよく）
+
+        // ── 棒グラフ：1年が伸び切ったら次の年の生活費から ──
+        var colStartTime: Double = 0  // カラムの累積開始時刻
+
         for (i, bars) in barData.enumerated() {
             let x = leftPadding + CGFloat(i) * (barWidth + spacing)
-            var yOffset: CGFloat = topPadding + graphHeight
+            var stackY: CGFloat = baseY
+            var segIdx = 0
 
             for (j, value) in bars.enumerated() {
                 guard value > 0 else { continue }
-                let barH = CGFloat(value / maxValue) * graphHeight
-                yOffset -= barH
-                let barRect = CGRect(x: x, y: yOffset, width: barWidth, height: barH)
+                let barH  = CGFloat(value / maxValue) * graphHeight
                 let color = j < colors.count ? colors[j] : .systemGray
-                color.setFill()
-                UIBezierPath(roundedRect: barRect, cornerRadius: 1).fill()
-            }
 
-            if i % 5 == 0 {
-                let label = labels[i]
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 9),
-                    .foregroundColor: UIColor.label
-                ]
-                let labelSize = (label as NSString).size(withAttributes: attrs)
-                let centerX = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
-                (label as NSString).draw(
-                    at: CGPoint(x: centerX - labelSize.width / 2, y: topPadding + graphHeight + 4),
-                    withAttributes: attrs
-                )
+                let barLayer = CALayer()
+                barLayer.backgroundColor = color.cgColor
+                barLayer.cornerRadius    = 1
+                barLayer.anchorPoint     = CGPoint(x: 0.5, y: 1.0)
+                barLayer.bounds          = CGRect(x: 0, y: 0, width: barWidth, height: barH)
+                barLayer.position        = CGPoint(x: x + barWidth / 2, y: stackY)
+                layer.addSublayer(barLayer)
+                animLayers.append(barLayer)
+
+                if animated {
+                    // このカラムの開始時刻 + このセグメントの順番
+                    let startTime = now + colStartTime + Double(segIdx) * segDur
+                    let anim = CABasicAnimation(keyPath: "transform.scale.y")
+                    anim.fromValue = 0.001; anim.toValue = 1.0
+                    anim.duration  = segDur
+                    anim.beginTime = startTime
+                    anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    anim.fillMode = .backwards
+                    barLayer.add(anim, forKey: "grow")
+                }
+                stackY -= barH
+                segIdx += 1
             }
+            // このカラムの全セグメントが終わった時刻が次のカラムの開始時刻
+            colStartTime += Double(segIdx) * segDur
         }
 
         guard !lineData.isEmpty else { return }
-        UIColor.systemRed.setStroke()
-        let linePath = UIBezierPath()
-        linePath.lineWidth = 2
 
+        // 棒グラフ全体終了時刻 = colStartTime（累積済み）
+        let barTotalTime = animated ? colStartTime : 0.0
+
+        // ── 折れ線グラフ：棒完了後に左から ──
+        let linePath = UIBezierPath()
+        var points: [CGPoint] = []
         for (i, value) in lineData.enumerated() {
             let x = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
             let y = topPadding + graphHeight - CGFloat(value / maxValue) * graphHeight
-            if i == 0 { linePath.move(to: CGPoint(x: x, y: y)) }
-            else { linePath.addLine(to: CGPoint(x: x, y: y)) }
-            UIColor.systemRed.setFill()
-            UIBezierPath(arcCenter: CGPoint(x: x, y: y), radius: 3, startAngle: 0, endAngle: .pi*2, clockwise: true).fill()
+            let pt = CGPoint(x: x, y: y)
+            points.append(pt)
+            if i == 0 { linePath.move(to: pt) } else { linePath.addLine(to: pt) }
         }
-        linePath.stroke()
+
+        let lineLayer = CAShapeLayer()
+        lineLayer.path        = linePath.cgPath
+        lineLayer.strokeColor = UIColor.systemRed.cgColor
+        lineLayer.fillColor   = UIColor.clear.cgColor
+        lineLayer.lineWidth   = 2
+        lineLayer.strokeEnd   = animated ? 0 : 1
+        layer.addSublayer(lineLayer)
+        animLayers.append(lineLayer)
+
+        if animated {
+            let lineDuration = Double(lineData.count) * 0.02 + 0.3
+            let lineStart    = now + barTotalTime + 0.15
+
+            let lineAnim = CABasicAnimation(keyPath: "strokeEnd")
+            lineAnim.fromValue = 0; lineAnim.toValue = 1
+            lineAnim.duration  = lineDuration
+            lineAnim.beginTime = lineStart
+            lineAnim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            lineAnim.fillMode = .backwards
+            lineLayer.strokeEnd = 1
+            lineLayer.add(lineAnim, forKey: "strokeEnd")
+
+            for (i, pt) in points.enumerated() {
+                let dotLayer = CAShapeLayer()
+                dotLayer.path      = UIBezierPath(arcCenter: .zero, radius: 3,
+                                                  startAngle: 0, endAngle: .pi*2, clockwise: true).cgPath
+                dotLayer.fillColor = UIColor.systemRed.cgColor
+                dotLayer.position  = pt
+                dotLayer.opacity   = 0
+                layer.addSublayer(dotLayer)
+                animLayers.append(dotLayer)
+
+                let ratio   = Double(i) / Double(max(lineData.count - 1, 1))
+                let dotAnim = CABasicAnimation(keyPath: "opacity")
+                dotAnim.fromValue = 0; dotAnim.toValue = 1
+                dotAnim.duration  = 0.12
+                dotAnim.beginTime = lineStart + ratio * lineDuration
+                dotAnim.fillMode  = .backwards
+                dotLayer.opacity  = 1
+                dotLayer.add(dotAnim, forKey: "appear")
+            }
+        } else {
+            for pt in points {
+                let dotLayer = CAShapeLayer()
+                dotLayer.path      = UIBezierPath(arcCenter: .zero, radius: 3,
+                                                  startAngle: 0, endAngle: .pi*2, clockwise: true).cgPath
+                dotLayer.fillColor = UIColor.systemRed.cgColor
+                dotLayer.position  = pt
+                layer.addSublayer(dotLayer)
+                animLayers.append(dotLayer)
+            }
+        }
     }
 }

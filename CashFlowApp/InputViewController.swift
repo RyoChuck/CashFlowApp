@@ -486,42 +486,84 @@ class InputViewController: UIViewController {
     // MARK: - Spring Background
     private func applySpringBackground() {
         let size = UIScreen.main.bounds.size
+        let w = size.width; let h = size.height
+
+        // ① 静的ベース（前回「いいですね！」の版をそのまま維持）
         let renderer = UIGraphicsImageRenderer(size: size)
         let img = renderer.image { ctx in
             let cg = ctx.cgContext
-            // ベース：グレー濃度を半分に（より白に近いクリーム）
             UIColor(red: 1.00, green: 0.98, blue: 0.95, alpha: 1).setFill()
             cg.fill(CGRect(origin: .zero, size: size))
-
             let orange = UIColor(red: 0.88, green: 0.38, blue: 0.00, alpha: 1)
-            let colors = [orange.withAlphaComponent(0.72).cgColor,
-                          orange.withAlphaComponent(0.28).cgColor,
-                          UIColor.clear.cgColor] as CFArray
+            let cols = [orange.withAlphaComponent(0.72).cgColor,
+                        orange.withAlphaComponent(0.28).cgColor,
+                        UIColor.clear.cgColor] as CFArray
             let locs: [CGFloat] = [0, 0.50, 1.0]
             guard let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                        colors: colors, locations: locs) else { return }
-
-            // rw・rh を1.5倍に拡大
-            let spots: [(cx: CGFloat, cy: CGFloat, rw: CGFloat, rh: CGFloat)] = [
+                                        colors: cols, locations: locs) else { return }
+            let baseSpots: [(cx: CGFloat, cy: CGFloat, rw: CGFloat, rh: CGFloat)] = [
                 (0.10, 0.08, 0.63, 0.27), (0.82, 0.15, 0.60, 0.26),
                 (0.38, 0.30, 0.72, 0.30), (0.05, 0.48, 0.57, 0.24),
                 (0.92, 0.44, 0.60, 0.26), (0.55, 0.58, 0.69, 0.29),
                 (0.18, 0.70, 0.63, 0.26), (0.85, 0.76, 0.60, 0.24),
                 (0.42, 0.86, 0.66, 0.27), (0.08, 0.94, 0.54, 0.23),
             ]
-            for s in spots {
+            for s in baseSpots {
                 let cx = s.cx * size.width; let cy = s.cy * size.height
                 let rw = s.rw * size.width; let rh = s.rh * size.height
                 cg.saveGState()
                 cg.translateBy(x: cx, y: cy)
                 cg.scaleBy(x: 1.0, y: rh / rw)
-                cg.drawRadialGradient(grad,
-                    startCenter: .zero, startRadius: 0,
-                    endCenter:   .zero, endRadius: rw, options: [])
+                cg.drawRadialGradient(grad, startCenter: .zero, startRadius: 0,
+                    endCenter: .zero, endRadius: rw, options: [])
                 cg.restoreGState()
             }
         }
         view.backgroundColor = UIColor(patternImage: img)
+
+        // ② アニメーション層：スケールだけを極めてゆっくり変化（色の濃さ変えず）
+        let orange = UIColor(red: 0.88, green: 0.38, blue: 0.00, alpha: 1)
+        // (cx, cy, rw, rh, 開始遅延, 周期)
+        let animSpots: [(cx: CGFloat, cy: CGFloat, rw: CGFloat, rh: CGFloat,
+                         delay: Double, dur: Double)] = [
+            (0.12, 0.10, 0.68, 0.29,  0.0, 14.0),
+            (0.85, 0.18, 0.62, 0.27,  5.0, 17.0),
+            (0.40, 0.35, 0.75, 0.32,  9.0, 12.5),
+            (0.06, 0.55, 0.60, 0.25,  2.5, 16.0),
+            (0.90, 0.52, 0.64, 0.28,  7.0, 13.5),
+            (0.52, 0.65, 0.72, 0.30, 11.0, 15.0),
+            (0.20, 0.78, 0.62, 0.26,  4.0, 18.0),
+            (0.82, 0.86, 0.60, 0.25,  8.5, 11.5),
+        ]
+        for (i, s) in animSpots.enumerated() {
+            let layer = CAGradientLayer()
+            layer.type = .radial
+            let fw = s.rw * w; let fh = s.rh * h
+            layer.frame = CGRect(x: s.cx * w - fw/2, y: s.cy * h - fh/2,
+                                 width: fw, height: fh)
+            layer.startPoint = CGPoint(x: 0.5, y: 0.5)
+            layer.endPoint   = CGPoint(x: 1.0, y: 1.0)
+            // 濃さは静的層と同じ水準で上乗せ
+            layer.colors = [
+                orange.withAlphaComponent(0.38).cgColor,
+                orange.withAlphaComponent(0.14).cgColor,
+                UIColor.clear.cgColor,
+            ]
+            layer.locations = [0, 0.50, 1.0]
+            // tableViewより下に挿入
+            view.layer.insertSublayer(layer, at: UInt32(i))
+
+            // スケールだけをゆっくり変化（面積が変わる・色は変わらない）
+            let scaleAnim = CABasicAnimation(keyPath: "transform.scale")
+            scaleAnim.fromValue       = 0.82
+            scaleAnim.toValue         = 1.18
+            scaleAnim.duration        = s.dur
+            scaleAnim.beginTime       = CACurrentMediaTime() + s.delay
+            scaleAnim.repeatCount     = .infinity
+            scaleAnim.autoreverses    = true
+            scaleAnim.timingFunction  = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(scaleAnim, forKey: "scale")
+        }
     }
 }
 

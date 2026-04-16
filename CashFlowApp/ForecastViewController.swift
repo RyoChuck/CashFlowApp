@@ -150,6 +150,7 @@ class ForecastViewController: UIViewController {
                 scrollView.contentOffset = .zero
             }
             chartView.setNeedsDisplay()
+            chartView.animateLine(animated: false)
         }
     }
 
@@ -252,6 +253,7 @@ class ForecastViewController: UIViewController {
         chartView.maxValue = niceMax
         chartView.minValue = niceMin
         chartView.setNeedsDisplay()
+        DispatchQueue.main.async { self.chartView.animateLine() }
 
         baseBarWidth = barWidth
 
@@ -396,9 +398,11 @@ class ForecastChartView: UIView {
     var maxValue: Double = 1
     var minValue: Double = 0
 
+    private var animLayers: [CALayer] = []
+
+    // グリッド線・ゼロライン・ラベルのみ描画
     override func draw(_ rect: CGRect) {
         guard !assetData.isEmpty else { return }
-
         UIColor.systemBackground.setFill()
         UIBezierPath(rect: rect).fill()
 
@@ -406,11 +410,9 @@ class ForecastChartView: UIView {
         let bottomPadding: CGFloat = 30
         let graphHeight = rect.height - topPadding - bottomPadding
         let totalRange = maxValue - minValue
-
         let zeroRatio = CGFloat(maxValue / totalRange)
         let zeroY = topPadding + graphHeight * zeroRatio
 
-        // ✅ グリッド線も500万単位
         let step: Double = 5_000_000
         let totalSteps = max(1, Int(totalRange / step))
         for i in 0...totalSteps {
@@ -432,31 +434,6 @@ class ForecastChartView: UIView {
         zeroPath.addLine(to: CGPoint(x: rect.width, y: zeroY))
         zeroPath.stroke()
 
-        for i in 1..<assetData.count {
-            let prev = assetData[i - 1]
-            let curr = assetData[i]
-            let x1 = leftPadding + CGFloat(i-1) * (barWidth + spacing) + barWidth / 2
-            let y1 = topPadding + graphHeight * CGFloat((maxValue - prev) / totalRange)
-            let x2 = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
-            let y2 = topPadding + graphHeight * CGFloat((maxValue - curr) / totalRange)
-
-            let segPath = UIBezierPath()
-            segPath.move(to: CGPoint(x: x1, y: y1))
-            segPath.addLine(to: CGPoint(x: x2, y: y2))
-            segPath.lineWidth = 2
-            let lineColor: UIColor = (prev < 0 || curr < 0) ? .systemRed : .systemBlue
-            lineColor.setStroke()
-            segPath.stroke()
-        }
-
-        for (i, asset) in assetData.enumerated() {
-            let x = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
-            let y = topPadding + graphHeight * CGFloat((maxValue - asset) / totalRange)
-            let dotColor: UIColor = asset < 0 ? .systemRed : .systemBlue
-            dotColor.setFill()
-            UIBezierPath(arcCenter: CGPoint(x: x, y: y), radius: 3, startAngle: 0, endAngle: .pi*2, clockwise: true).fill()
-        }
-
         for (i, label) in labels.enumerated() {
             guard i % 5 == 0 else { continue }
             let x = leftPadding + CGFloat(i) * (barWidth + spacing)
@@ -468,8 +445,92 @@ class ForecastChartView: UIView {
             let centerX = x + barWidth / 2
             (label as NSString).draw(
                 at: CGPoint(x: centerX - labelSize.width/2, y: topPadding + graphHeight + 4),
-                withAttributes: attrs
-            )
+                withAttributes: attrs)
+        }
+    }
+
+    func animateLine(animated: Bool = true) {
+        animLayers.forEach { $0.removeFromSuperlayer() }
+        animLayers.removeAll()
+        guard assetData.count > 1 else { return }
+
+        let topPadding: CGFloat = 20
+        let bottomPadding: CGFloat = 30
+        let graphHeight = bounds.height - topPadding - bottomPadding
+        let totalRange = maxValue - minValue
+        let now = CACurrentMediaTime()
+        let totalDuration = animated ? Double(assetData.count - 1) * 0.0225 + 0.3 : 0.0
+
+        // 全点のCGPointを計算
+        let points: [CGPoint] = assetData.enumerated().map { i, asset in
+            let x = leftPadding + CGFloat(i) * (barWidth + spacing) + barWidth / 2
+            let y = topPadding + graphHeight * CGFloat((maxValue - asset) / totalRange)
+            return CGPoint(x: x, y: y)
+        }
+
+        // 青/赤区間ごとにCAShapeLayerを分けてアニメーション
+        func addSegmentLayer(from: Int, to: Int, color: UIColor) {
+            guard from < to else { return }
+            let path = UIBezierPath()
+            path.move(to: points[from])
+            for i in (from + 1)...to { path.addLine(to: points[i]) }
+            let sl = CAShapeLayer()
+            sl.path        = path.cgPath
+            sl.strokeColor = color.cgColor
+            sl.fillColor   = UIColor.clear.cgColor
+            sl.lineWidth   = 2
+            sl.strokeEnd   = animated ? 0 : 1
+            layer.addSublayer(sl)
+            animLayers.append(sl)
+
+            if animated {
+                let startRatio = Double(from) / Double(assetData.count - 1)
+                let endRatio   = Double(to)   / Double(assetData.count - 1)
+                let anim = CABasicAnimation(keyPath: "strokeEnd")
+                anim.fromValue = 0; anim.toValue = 1
+                anim.duration  = (endRatio - startRatio) * totalDuration + 0.05
+                anim.beginTime = now + startRatio * totalDuration
+                anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                anim.fillMode = .backwards
+                sl.strokeEnd = 1
+                sl.add(anim, forKey: "strokeEnd")
+            }
+        }
+
+        var segStart = 0
+        var currentNeg = assetData[0] < 0
+        for i in 1..<assetData.count {
+            let isNeg = assetData[i] < 0
+            if isNeg != currentNeg {
+                addSegmentLayer(from: segStart, to: i,
+                                color: currentNeg ? .systemRed : .systemBlue)
+                segStart = i; currentNeg = isNeg
+            }
+        }
+        addSegmentLayer(from: segStart, to: assetData.count - 1,
+                        color: currentNeg ? .systemRed : .systemBlue)
+
+        // ドット：線の進行に合わせて出現
+        for (i, pt) in points.enumerated() {
+            let dotLayer = CAShapeLayer()
+            dotLayer.path      = UIBezierPath(arcCenter: .zero, radius: 3,
+                                              startAngle: 0, endAngle: .pi*2, clockwise: true).cgPath
+            dotLayer.fillColor = (assetData[i] < 0 ? UIColor.systemRed : .systemBlue).cgColor
+            dotLayer.position  = pt
+            dotLayer.opacity   = animated ? 0 : 1
+            layer.addSublayer(dotLayer)
+            animLayers.append(dotLayer)
+
+            if animated {
+                let ratio   = Double(i) / Double(max(assetData.count - 1, 1))
+                let dotAnim = CABasicAnimation(keyPath: "opacity")
+                dotAnim.fromValue = 0; dotAnim.toValue = 1
+                dotAnim.duration  = 0.12
+                dotAnim.beginTime = now + ratio * totalDuration
+                dotAnim.fillMode  = .backwards
+                dotLayer.opacity  = 1
+                dotLayer.add(dotAnim, forKey: "appear")
+            }
         }
     }
 }
