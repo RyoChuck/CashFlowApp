@@ -293,10 +293,11 @@ class IncomeViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         setOrangeTitleView("収入入力")
-        view.backgroundColor = .systemGroupedBackground
+        applySpringBackground()
 
         view.addSubview(totalLabel)
         view.addSubview(tableView)
+        tableView.backgroundColor = .clear
 
         NSLayoutConstraint.activate([
             totalLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
@@ -643,6 +644,43 @@ class IncomeViewController: UIViewController {
             if let c = cell as? GrossIncomeCell, c.amountField === textField { return tableView.indexPath(for: c) }
         }
         return nil
+    }
+
+    // MARK: - Spring Background
+    private func applySpringBackground() {
+        let size = UIScreen.main.bounds.size
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            UIColor(red: 1.00, green: 0.96, blue: 0.90, alpha: 1).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            let spots: [(cx: CGFloat, cy: CGFloat, rw: CGFloat, rh: CGFloat)] = [
+                (0.10, 0.08, 0.45, 0.18), (0.82, 0.15, 0.42, 0.17),
+                (0.38, 0.30, 0.50, 0.20), (0.05, 0.48, 0.40, 0.16),
+                (0.92, 0.44, 0.42, 0.17), (0.55, 0.58, 0.48, 0.19),
+                (0.18, 0.70, 0.44, 0.17), (0.85, 0.76, 0.42, 0.16),
+                (0.42, 0.86, 0.46, 0.18), (0.08, 0.94, 0.38, 0.15),
+            ]
+            let orange = UIColor(red: 0.88, green: 0.38, blue: 0.00, alpha: 1)
+            for s in spots {
+                let cx = s.cx * size.width; let cy = s.cy * size.height
+                let rw = s.rw * size.width; let rh = s.rh * size.height
+                let colors = [orange.withAlphaComponent(0.75).cgColor,
+                              orange.withAlphaComponent(0.30).cgColor,
+                              UIColor.clear.cgColor] as CFArray
+                let locs: [CGFloat] = [0, 0.45, 1.0]
+                guard let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: colors, locations: locs) else { continue }
+                cg.saveGState()
+                cg.addEllipse(in: CGRect(x: cx - rw, y: cy - rh, width: rw * 2, height: rh * 2))
+                cg.clip()
+                cg.drawRadialGradient(grad,
+                    startCenter: CGPoint(x: cx, y: cy), startRadius: 0,
+                    endCenter:   CGPoint(x: cx, y: cy), endRadius: max(rw, rh), options: [])
+                cg.restoreGState()
+            }
+        }
+        view.backgroundColor = UIColor(patternImage: img)
     }
 }
 

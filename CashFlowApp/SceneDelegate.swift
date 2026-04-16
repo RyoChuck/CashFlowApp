@@ -24,6 +24,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         
         let window = UIWindow(windowScene: windowScene)
         let tabBarController = UITabBarController()
+        let tbAppearance = UITabBarAppearance()
+        tbAppearance.configureWithOpaqueBackground()
+        tbAppearance.backgroundColor = .systemBackground
+        tabBarController.tabBar.standardAppearance   = tbAppearance
+        tabBarController.tabBar.scrollEdgeAppearance = tbAppearance
+        tabBarController.tabBar.isTranslucent        = false
         
         
         // タブ1：支出入力

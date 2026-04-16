@@ -11,7 +11,6 @@ extension UIViewController {
         label.layer.cornerRadius = 0
         label.layer.masksToBounds = true
 
-        // 画面幅に合わせて動的に設定
         let screenWidth = UIScreen.main.bounds.width
         label.frame = CGRect(x: 0, y: 0, width: screenWidth, height: 40)
 
